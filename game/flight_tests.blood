@@ -1,0 +1,88 @@
+namespace jet
+
+fn test_jet(speed: f32, high: f32) -> Jet {
+    let u = v3(0.0, 1.0, 0.0)
+    let f = v3(0.0, 0.0, 1.0)
+    let o = v3(0.0, 0.0, 0.0)
+    Jet {
+        pos: v3(0.0, high, 0.0), vel: f.mul(speed), f: f, r: u.cross(f), u: u
+        p: 0.0, q: 0.0, w: 0.0, throttle: 0.7, hp: 100.0
+        alpha: 0.0, beta: 0.0, g: 1.0, speed: speed, mach: 0.0, stall: 0.0, alive: 1
+        gun_wait: 0.0, missile_wait: 0.0, think: 0.0, jink: 0.0, burst: 0.0, skill: 0.5
+        smoke: 0.0, drop: o.x
+    }
+}
+
+fn run_for(mut j: Jet, seconds: f32, pitch: f32, roll: f32) {
+    let n = (seconds * 120.0).to_i32()
+    for _i in 0..n { fly(mut j, pitch, roll, 0.0, 0.0, 1.0 / 120.0) }
+}
+
+test "hands off, the jet holds its height" {
+    let j = test_jet(220.0, 1500.0)
+    run_for(mut j, 20.0, 0.0, 0.0)
+    dbg(j.pos.y)
+    dbg(j.speed)
+    assert absf(j.pos.y - 1500.0) < 120.0
+}
+
+test "lift falls away past the stall" {
+    assert lift_coef(0.28) > 1.1
+    assert lift_coef(0.45) < lift_coef(0.28) - 0.2
+}
+
+test "a hard pull when slow stalls the wing, and letting go recovers it" {
+    let j = test_jet(95.0, 2500.0)
+    j.throttle = 0.3
+    run_for(mut j, 3.0, 1.0, 0.0)
+    dbg(j.alpha)
+    dbg(j.stall)
+    dbg(j.speed)
+    assert j.stall > 0.5
+    j.throttle = 1.0
+    run_for(mut j, 9.0, 0.0, 0.0)
+    dbg(j.speed)
+    dbg(j.pos.y)
+    assert j.stall < 0.05
+}
+
+test "the same pull when fast makes about nine g without stalling" {
+    let j = test_jet(260.0, 1500.0)
+    run_for(mut j, 1.2, 1.0, 0.0)
+    dbg(j.g)
+    assert j.g > 7.0 && j.g < 10.5
+    assert j.stall < 0.3
+}
+
+test "hard turning costs speed" {
+    let a = test_jet(250.0, 1500.0)
+    let b = test_jet(250.0, 1500.0)
+    run_for(mut a, 0.6, 0.0, 0.7)
+    run_for(mut a, 5.0, 0.8, 0.0)
+    run_for(mut b, 5.6, 0.0, 0.0)
+    dbg(a.speed)
+    dbg(b.speed)
+    assert a.speed < b.speed - 20.0
+}
+
+test "with no engine a jet climbs only on the speed it spends" {
+    let j = test_jet(250.0, 1000.0)
+    j.throttle = 0.0
+    let before = 0.5 * 250.0 * 250.0 + GRAVITY * 1000.0
+    run_for(mut j, 6.0, 0.25, 0.0)
+    let after = 0.5 * j.speed * j.speed + GRAVITY * j.pos.y
+    assert after < before
+}
+
+test "the assist banks right for a right turn" {
+    let j = test_jet(220.0, 1500.0)
+    for _i in 0..480 {
+        let a = assist(j, 1.0, 0.0)
+        fly(mut j, a.pitch, a.roll, 0.0, 0.0, 1.0 / 120.0)
+    }
+    dbg(j.f.x)
+    dbg(j.pos.y)
+    assert bank_of(j) > 1.0
+    assert j.pos.x > 100.0
+    assert absf(j.pos.y - 1500.0) < 200.0
+}

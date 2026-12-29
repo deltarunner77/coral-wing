@@ -1,0 +1,135 @@
+/// The flight model. Lift, drag, thrust and weight act on every jet, the player's and the enemies'
+/// alike, and the nose is turned by moments that fade as the air over the tail slows down.
+namespace jet
+
+pub const GRAVITY: f32 = 9.81
+/// A light fighter: 9,300 kg, 28 square metres of wing.
+pub const MASS: f32 = 9300.0
+pub const WING: f32 = 28.0
+/// Lift gained per radian of angle of attack, before the stall.
+pub const LIFT_SLOPE: f32 = 4.2
+/// The wing starts to let go at about 17 degrees and has fully stalled at 24.
+pub const STALL_ON: f32 = 0.30
+pub const STALL_FULL: f32 = 0.42
+
+@inline pub fn air_density(h: f32) -> f32 { 1.225 * std.f32.exp(0.0 - maxf(h, 0.0) / 9000.0) }
+
+/// 0 when the air is attached, 1 when it has broken away.
+@inline pub fn stall_share(alpha: f32) -> f32 { ramp(STALL_ON, STALL_FULL, absf(alpha)) }
+
+pub fn lift_coef(alpha: f32) -> f32 {
+    let s = stall_share(alpha)
+    let flat = std.f32.sin(2.0 * alpha)
+    LIFT_SLOPE * alpha * (1.0 - s) + flat * s
+}
+
+pub fn drag_coef(alpha: f32, beta: f32, mach: f32) -> f32 {
+    let s = stall_share(alpha)
+    let cl = lift_coef(alpha)
+    let sa = std.f32.sin(alpha)
+    // Skin drag, drag from making lift, the barn-door drag of a stall, side-slip and the sound barrier.
+    0.021 + 0.13 * cl * cl * (1.0 - s) + 1.6 * sa * sa * s + 0.9 * beta * beta
+        + 0.028 * ramp(0.88, 1.15, mach)
+}
+
+/// Move one jet by dt seconds. pitch is -1 (push) to 1 (pull); roll and rudder are -1 to 1.
+pub fn fly(mut j: Jet, pitch: f32, roll: f32, rudder: f32, bump: f32, dt: f32) {
+    let speed = maxf(j.vel.len(), 1.0)
+    let way = j.vel.mul(1.0 / speed)
+    let vf = j.vel.dot(j.f)
+    let vu = j.vel.dot(j.u)
+    let vr = j.vel.dot(j.r)
+    let alpha = std.f32.atan2(0.0 - vu, vf)
+    let beta = std.f32.asin(clampf(vr / speed, -1.0, 1.0))
+    let rho = air_density(j.pos.y)
+    let press = 0.5 * rho * speed * speed
+    let mach = speed / (340.0 - 0.004 * maxf(j.pos.y, 0.0))
+    let s = stall_share(alpha)
+
+    // Forces, as accelerations.
+    let cl = lift_coef(alpha)
+    let cd = drag_coef(alpha, beta, mach)
+    let k = press * WING / MASS
+    let up = j.u.sub(way.mul(j.u.dot(way))).unit()
+    let side = j.r.sub(way.mul(j.r.dot(way))).unit()
+    let burner = ramp(0.8, 1.0, j.throttle)
+    let push = (62000.0 * j.throttle + 50000.0 * burner) * std.f32.sqrt(rho / 1.225) / MASS
+    let lift = k * cl
+    let slip = 0.0 - k * 0.9 * beta
+    let acc = up.mul(lift).add(way.mul(0.0 - k * cd)).add(side.mul(slip)).add(j.f.mul(push))
+    acc.y -= GRAVITY
+
+    // The nose. Tail power grows with air pressure, so a slow jet answers slowly.
+    let power = clampf(press / 22000.0, 0.015, 1.5)
+    let root = std.f32.sqrt(power)
+    let per_rad = maxf(k * LIFT_SLOPE, 0.5)
+    let ask = if pitch >= 0.0 { j.u.y + pitch * 8.0 } else { j.u.y + pitch * 3.5 }
+    // A hard pull may ask for more angle than the wing can hold. That is how you stall it.
+    let most = 0.25 + 0.27 * maxf(pitch, 0.0) * maxf(pitch, 0.0)
+    let want = clampf(ask * GRAVITY / per_rad, -0.18, most)
+    let bend = (lift - GRAVITY * j.u.y) / speed
+    j.q += (26.0 * power * (want - alpha) - 8.0 * root * (j.q - bend) - s * power * 3.0) * dt
+    let roll_rate = roll * 2.7 * clampf(power * 1.8, 0.12, 1.0) * (1.0 - 0.65 * s)
+    j.p += ((roll_rate - j.p) * 7.0 * clampf(root, 0.3, 1.0) + s * bump * 9.0) * dt
+    let bend_side = (slip - GRAVITY * j.r.y) / speed
+    j.w += (20.0 * power * (beta + rudder * 0.13) - 7.0 * root * (j.w - bend_side)) * dt
+
+    let f = j.f.add(j.u.mul(j.q * dt)).add(j.r.mul(j.w * dt)).unit()
+    let u = j.u.add(j.r.mul(j.p * dt)).sub(j.f.mul(j.q * dt))
+    j.r = u.cross(f).unit()
+    j.f = f
+    j.u = f.cross(j.r)
+
+    j.vel = j.vel.add(acc.mul(dt))
+    j.pos = j.pos.add(j.vel.mul(dt))
+    j.alpha = alpha
+    j.beta = beta
+    j.speed = speed
+    j.mach = mach
+    j.stall = s
+    j.g += ((lift * up.dot(j.u)) / GRAVITY - j.g) * minf(1.0, dt * 12.0)
+}
+
+/// Bank angle: 0 wings level, positive with the right wing down.
+@inline pub fn bank_of(j: Jet) -> f32 { std.f32.atan2(0.0 - j.r.y, j.u.y) }
+
+@repr(C) @derive(Copy)
+pub struct Ask { pitch: f32, roll: f32, rudder: f32 }
+
+/// Turn a simple "left, right, climb, dive" into stick movements, the way a flight computer does.
+/// The jet still obeys the same physics, so a hard pull at low speed still stalls.
+pub fn assist(j: Jet, x: f32, y: f32) -> Ask {
+    let bank = bank_of(j)
+    let steep = ramp(0.80, 0.97, absf(j.f.y))
+    let looping = absf(x) < 0.1 && y > 0.4
+    let want = x * 1.24
+    let err = want - bank
+    if err > std.f32.PI { err -= std.f32.TAU }
+    if err < 0.0 - std.f32.PI { err += std.f32.TAU }
+    let roll = if looping { 0.0 - j.p * 0.2 } else { clampf(err * 1.7 - j.p * 0.28, -1.0, 1.0) * (1.0 - steep) }
+    let cb = clampf(std.f32.cos(bank), 0.28, 1.0)
+    let hold = (1.0 / cb - cb) / 8.0 * minf(1.0, absf(x) * 3.0)
+    // Pull less hard when slow. It softens a stall; it cannot rule one out.
+    let room = 0.52 + 0.48 * ramp(120.0, 210.0, j.speed)
+    let pull = if y > 0.0 { hold + y * room } else { hold + y * 0.8 }
+    Ask { pitch: clampf(pull, -1.0, 1.0), roll: roll, rudder: 0.0 }
+}
+
+/// Point the nose at a direction: roll it above the canopy, then pull.
+pub fn steer_to(j: Jet, dir: V3, hard: f32) -> Ask {
+    let lx = dir.dot(j.r)
+    let ly = dir.dot(j.u)
+    let lz = dir.dot(j.f)
+    let off = std.f32.acos(clampf(lz, -1.0, 1.0))
+    let turn = std.f32.atan2(lx, ly)
+    let level = bank_of(j)
+    let near = 1.0 - ramp(0.03, 0.14, off)
+    let roll = (turn * 1.8) * (1.0 - near) - level * 0.7 * near - j.p * 0.25
+    let aim = if absf(turn) < 0.9 { off * 3.6 } else { off * 0.5 }
+    let pitch = aim * (1.0 - near) + ly * 9.0 * near - maxf(j.alpha - 0.27, 0.0) * 6.0
+    Ask {
+        pitch: clampf(pitch, -0.6, hard)
+        roll: clampf(roll, -1.0, 1.0)
+        rudder: clampf(lx * 4.0, -1.0, 1.0) * near
+    }
+}

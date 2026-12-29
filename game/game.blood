@@ -1,0 +1,636 @@
+/// The rules: waves, enemy pilots, guns, missiles, flares, damage and score.
+namespace jet
+
+const BULLET_SPEED: f32 = 950.0
+const NO_ONE: i32 = -1
+
+fn blank_jet() -> Jet {
+    let o = v3(0.0, 0.0, 0.0)
+    Jet {
+        pos: o, vel: o, f: v3(0.0, 0.0, 1.0), r: v3(1.0, 0.0, 0.0), u: v3(0.0, 1.0, 0.0)
+        p: 0.0, q: 0.0, w: 0.0, throttle: 0.7, hp: 100.0
+        alpha: 0.0, beta: 0.0, g: 1.0, speed: 0.0, mach: 0.0, stall: 0.0, alive: 0
+        gun_wait: 0.0, missile_wait: 0.0, think: 0.0, jink: 0.0, burst: 0.0, skill: 0.5
+        smoke: 0.0, drop: 0.0
+    }
+}
+
+/// A jet at pos, flying level along the heading (radians, 0 is north).
+fn placed(pos: V3, heading: f32, speed: f32) -> Jet {
+    let j = blank_jet()
+    j.f = v3(std.f32.sin(heading), 0.0, std.f32.cos(heading))
+    j.r = j.u.cross(j.f).unit()
+    j.pos = pos
+    j.vel = j.f.mul(speed)
+    j.speed = speed
+    j.alive = 1
+    j
+}
+
+fn clear_air(mut w: World) {
+    for i in 0..SHOTS { w.shots[i].life = 0.0 }
+    for i in 0..MISSILES { w.missiles[i].life = 0.0 }
+    for i in 0..FLARES { w.flares[i].life = 0.0 }
+    for i in 0..PARTS { w.parts[i].life = 0.0 }
+}
+
+/// How many enemies a wave holds.
+pub fn wave_size(wave: i32) -> i32 {
+    if wave <= 1 { 1 } else { if wave <= 3 { 2 } else { if wave <= 6 { 3 } else { if wave <= 9 { 4 } else { 5 } } } }
+}
+
+fn start_wave(mut w: World) {
+    w.wave += 1
+    w.ev_wave += 1
+    let n = wave_size(w.wave).to_u64()
+    let me = w.jets[0]
+    let ahead = std.f32.atan2(me.f.x, me.f.z)
+    for i in 1..JETS {
+        w.jets[i].alive = 0
+        if i <= n {
+            // The first one crosses right in front. Later ones come from further out, already turning in.
+            let first = w.wave == 1
+            let off = if first { 0.10 } else { w.spread() * 1.3 }
+            let far = if first { 720.0 } else { 1500.0 + w.rand() * 700.0 }
+            let a = ahead + off
+            let x = me.pos.x + std.f32.sin(a) * far
+            let z = me.pos.z + std.f32.cos(a) * far
+            let low = floor_at(x, z) + 700.0
+            let y = clampf(me.pos.y + (if first { 25.0 } else { w.spread() * 350.0 }), low, 4200.0)
+            let heading = if first { ahead + 0.35 } else { a + std.f32.PI + w.spread() * 0.9 }
+            let e = placed(v3(x, y, z), heading, if first { 185.0 } else { 220.0 })
+            e.skill = clampf(0.22 + w.wave.to_f32() * 0.07 + w.rand() * 0.1, 0.2, 0.95)
+            e.hp = 36.0 + minf(w.wave.to_f32() * 6.0, 54.0)
+            e.gun_wait = 3.0
+            e.missile_wait = 6.0 + w.rand() * 8.0
+            w.jets[i] = e
+        }
+    }
+    if w.wave > 1 {
+        w.missiles_left = std.num.min(w.missiles_left + 2, 6)
+        w.flares_left = std.num.min(w.flares_left + 2, 6)
+        w.jets[0].hp = minf(w.jets[0].hp + 30.0, 100.0)
+        w.score += 100 * (w.wave - 1)
+    }
+}
+
+pub fn reset(mut w: World, mode: i32) {
+    clear_air(mut w)
+    let y = 1500.0
+    // Find open water to start over, so nobody begins inside a mountain.
+    let x: f32 = w.spread() * 9000.0
+    let z: f32 = w.spread() * 9000.0
+    let tries: i32 = 0
+    while tries < 60 && (ground(x, z) > 0.0 || ground(x, z + 1500.0) > 250.0 || ground(x, z + 3000.0) > 600.0) {
+        x += 611.0
+        z += 377.0
+        tries += 1
+    }
+    w.jets[0] = placed(v3(x, y, z), 0.0, 235.0)
+    w.jets[0].throttle = 0.75
+    w.mode = mode
+    w.score = 0
+    w.wave = 0
+    w.kills = 0
+    w.wave_wait = 0.0
+    w.over_wait = 0.0
+    w.missiles_left = 4
+    w.flares_left = 4
+    w.target = NO_ONE
+    w.lock = 0.0
+    w.pull_up = 0.0
+    w.shake = 0.0
+    w.flash = 0.0
+    w.dim = 0.0
+    w.lead_ok = 0
+    start_wave(mut w)
+    if mode == 0 { w.jets[1].hp = 100000.0 }
+    let me = w.jets[0]
+    w.cam.f = me.f
+    w.cam.u = me.u
+    w.cam.r = me.r
+    w.cam.pos = me.pos.sub(me.f.mul(20.0)).add(me.u.mul(5.0))
+}
+
+// ---- Things in the air ----
+
+fn puff(mut w: World, pos: V3, vel: V3, life: f32, size: f32, kind: i32) {
+    let i = w.parts_n % PARTS
+    w.parts_n += 1
+    w.parts[i] = Part { pos: pos, vel: vel, life: life, full: life, size: size, kind: kind }
+}
+
+fn boom(mut w: World, pos: V3, vel: V3, big: f32) {
+    w.ev_boom += 1
+    for i in 0..26 {
+        let d = v3(w.spread(), w.spread(), w.spread())
+        let v = vel.mul(0.25).add(d.mul(38.0 * big))
+        let kind: i32 = if i < 12 { 1 } else { 0 }
+        let life = if i < 12 { 0.5 + w.rand() * 0.6 } else { 1.3 + w.rand() * 1.6 }
+        puff(mut w, pos.add(d.mul(4.0 * big)), v, life, (5.0 + w.rand() * 7.0) * big, kind)
+    }
+    for _i in 0..18 {
+        let d = v3(w.spread(), w.spread(), w.spread()).unit()
+        puff(mut w, pos, vel.mul(0.5).add(d.mul(60.0 + w.rand() * 90.0)), 0.6 + w.rand() * 0.8, 1.1, 2)
+    }
+}
+
+/// Where to point the gun so that a bullet fired now meets the target.
+pub fn lead_point(from: Jet, to: Jet) -> V3 {
+    let gap = to.pos.sub(from.pos)
+    let t: f32 = gap.len() / BULLET_SPEED
+    for _i in 0..3 {
+        let p = gap.add(to.vel.sub(from.vel).mul(t))
+        t = p.len() / BULLET_SPEED
+    }
+    let p = to.pos.add(to.vel.sub(from.vel).mul(t))
+    p.y += 0.5 * GRAVITY * t * t
+    p
+}
+
+fn shoot(mut w: World, who: u64, dir: V3, wobble: f32) {
+    let j = w.jets[who]
+    let d = dir.add(j.r.mul(w.spread() * wobble)).add(j.u.mul(w.spread() * wobble)).unit()
+    let i = w.shots_n % SHOTS
+    w.shots_n += 1
+    let from = j.pos.add(j.f.mul(8.0)).add(j.r.mul(1.2)).sub(j.u.mul(0.2))
+    w.shots[i] = Shot { pos: from, vel: j.vel.add(d.mul(BULLET_SPEED)), life: 1.35, owner: who.to_i32() }
+}
+
+fn launch(mut w: World, who: u64, target: i32) {
+    for i in 0..MISSILES {
+        if w.missiles[i].life <= 0.0 {
+            let j = w.jets[who]
+            w.missiles[i] = Missile {
+                pos: j.pos.sub(j.u.mul(2.2)), vel: j.vel.add(j.f.mul(40.0)), life: 7.5
+                target: target, owner: who.to_i32(), decoy: NO_ONE
+            }
+            w.ev_missile += 1
+            return
+        }
+    }
+}
+
+fn drop_flares(mut w: World, who: u64) {
+    let j = w.jets[who]
+    w.ev_flare += 1
+    for k in 0..4 {
+        let i = w.flares_n % FLARES
+        w.flares_n += 1
+        let side = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let v = j.vel.mul(0.75).add(j.r.mul(side * (22.0 + w.rand() * 14.0))).sub(j.u.mul(16.0 + w.rand() * 14.0))
+        w.flares[i] = Flare { pos: j.pos.sub(j.f.mul(6.0)), vel: v, life: 3.2 }
+        // A heat seeker often prefers the flare, more so the further away it still is.
+        for m in 0..MISSILES {
+            let s = w.missiles[m]
+            if s.life > 0.0 && s.target == who.to_i32() && s.decoy < 0 && s.pos.sub(j.pos).len() > 120.0 {
+                if w.rand() < 0.42 { w.missiles[m].decoy = i.to_i32() }
+            }
+        }
+    }
+}
+
+fn hurt(mut w: World, who: u64, amount: f32, by: i32, how: i32) {
+    if w.jets[who].alive == 0 { return }
+    if who == 0 {
+        if w.mode != 1 { return }
+        w.ev_hurt += 1
+        w.shake = minf(w.shake + amount * 0.03, 1.0)
+        w.flash = minf(w.flash + 0.25 + amount * 0.01, 1.0)
+    }
+    w.jets[who].hp -= amount
+    if w.jets[who].hp > 0.0 { return }
+    let j = w.jets[who]
+    w.jets[who].alive = 0
+    boom(mut w, j.pos, j.vel, 1.5)
+    if who == 0 {
+        w.mode = 2
+        w.over_wait = 2.6
+        w.shake = 1.0
+    } else {
+        if by == 0 && w.mode == 1 {
+            w.kills += 1
+            w.score += (if how == 1 { 150 } else { 100 }) * w.wave
+        }
+    }
+}
+
+/// Distance from p to the path a..b.
+fn miss_by(p: V3, a: V3, b: V3) -> f32 {
+    let d = b.sub(a)
+    let n = maxf(d.dot(d), 0.0001)
+    let t = clampf(p.sub(a).dot(d) / n, 0.0, 1.0)
+    p.sub(a.add(d.mul(t))).len()
+}
+
+fn move_shots(mut w: World, dt: f32) {
+    for i in 0..SHOTS {
+        let s = w.shots[i]
+        if s.life <= 0.0 { continue }
+        let next = s.pos.add(s.vel.mul(dt))
+        s.vel.y -= GRAVITY * dt
+        s.life -= dt
+        for k in 0..JETS {
+            let j = w.jets[k]
+            if j.alive == 0 || k.to_i32() == s.owner || (s.owner > 0 && k > 0) || s.life <= 0.0 { continue }
+            let reach = if k == 0 { 6.0 } else { 10.0 }
+            // The target moves too, so test the bullet's path in the target's own frame.
+            if miss_by(j.pos, s.pos, next.sub(j.vel.mul(dt))) < reach {
+                s.life = 0.0
+                for _n in 0..3 {
+                    puff(mut w, j.pos.add(v3(w.spread(), w.spread(), w.spread()).mul(3.0)), j.vel, 0.35, 1.6, 2)
+                }
+                if s.owner == 0 {
+                    w.ev_hit += 1
+                    if w.mode == 1 { w.score += 5 }
+                }
+                hurt(mut w, k, if k == 0 { 4.0 } else { 9.0 }, s.owner, 1)
+            }
+        }
+        if next.y < 0.0 { s.life = 0.0 }
+        s.pos = next
+        w.shots[i] = s
+    }
+}
+
+fn move_missiles(mut w: World, dt: f32) {
+    for i in 0..MISSILES {
+        let m = w.missiles[i]
+        if m.life <= 0.0 { continue }
+        m.life -= dt
+        let aim: V3 = m.pos.add(m.vel)
+        let aim_vel: V3 = m.vel
+        let seen: bool = false
+        if m.decoy >= 0 && w.flares[m.decoy.to_u64()].life > 0.0 {
+            aim = w.flares[m.decoy.to_u64()].pos
+            aim_vel = w.flares[m.decoy.to_u64()].vel
+            seen = true
+        } else {
+            if m.decoy < 0 && m.target >= 0 && w.jets[m.target.to_u64()].alive == 1 {
+                aim = w.jets[m.target.to_u64()].pos
+                aim_vel = w.jets[m.target.to_u64()].vel
+                seen = true
+            }
+        }
+        let speed = maxf(m.vel.len(), 1.0)
+        let way = m.vel.mul(1.0 / speed)
+        let gap = aim.sub(m.pos)
+        let dist = maxf(gap.len(), 0.1)
+        // Proportional navigation: turn to stop the target drifting across the seeker.
+        if seen && gap.dot(way) > dist * 0.35 {
+            let rel = aim_vel.sub(m.vel)
+            let spin = gap.cross(rel).mul(1.0 / (dist * dist))
+            let pull = spin.cross(way).mul(3.6 * speed)
+            let most = 28.0 * GRAVITY
+            let n = pull.len()
+            if n > most { pull = pull.mul(most / n) }
+            pull.y += GRAVITY
+            m.vel = m.vel.add(pull.mul(dt))
+        }
+        let age = 7.5 - m.life
+        let push = if age < 2.4 { 260.0 } else { 0.0 }
+        m.vel = m.vel.add(way.mul((push - speed * speed * 0.00016) * dt))
+        m.vel.y -= GRAVITY * dt
+        let next = m.pos.add(m.vel.mul(dt))
+        if w.rand() < dt * 55.0 {
+            puff(mut w, m.pos, way.mul(20.0), 1.5, 1.7, 0)
+            if age < 2.4 { puff(mut w, m.pos.sub(way.mul(2.0)), m.vel.mul(0.8), 0.08, 1.6, 1) }
+        }
+        if seen && miss_by(aim, m.pos, next.sub(aim_vel.mul(dt))) < 13.0 {
+            m.life = 0.0
+            boom(mut w, next, aim_vel, 0.8)
+            if m.decoy < 0 {
+                hurt(mut w, m.target.to_u64(), if m.target == 0 { 42.0 } else { 90.0 }, m.owner, 2)
+            }
+        }
+        if next.y < floor_at(next.x, next.z) {
+            m.life = 0.0
+            boom(mut w, next, v3(0.0, 10.0, 0.0), 0.7)
+        }
+        m.pos = next
+        w.missiles[i] = m
+    }
+}
+
+fn move_small(mut w: World, dt: f32) {
+    for i in 0..FLARES {
+        let f = w.flares[i]
+        if f.life > 0.0 {
+            f.life -= dt
+            f.vel = f.vel.mul(1.0 - 0.7 * dt)
+            f.vel.y -= GRAVITY * dt
+            f.pos = f.pos.add(f.vel.mul(dt))
+            w.flares[i] = f
+            if w.rand() < dt * 30.0 { puff(mut w, f.pos, v3(0.0, 2.0, 0.0), 1.1, 1.3, 0) }
+        }
+    }
+    for i in 0..PARTS {
+        if w.parts[i].life > 0.0 {
+            w.parts[i].life -= dt
+            let v = w.parts[i].vel
+            w.parts[i].pos = w.parts[i].pos.add(v.mul(dt))
+            w.parts[i].vel = v.mul(1.0 - 1.4 * dt)
+        }
+    }
+}
+
+/// True when only a hard pull now keeps this jet out of the ground.
+pub fn must_pull_up(j: Jet) -> bool {
+    let sink = 0.0 - j.vel.y
+    let near = floor_at(j.pos.x, j.pos.z)
+    let a = j.pos.add(j.vel.mul(1.3))
+    let b = j.pos.add(j.vel.mul(2.8))
+    let high = maxf(near, maxf(floor_at(a.x, a.z), floor_at(b.x, b.z)))
+    let speed = maxf(j.speed, 60.0)
+    let steep = clampf(sink / speed, 0.0, 1.0)
+    let can = clampf(0.5 * air_density(j.pos.y) * speed * speed * WING * 1.0 / MASS - 6.0, 6.0, 52.0)
+    let loss = speed * speed / can * (1.0 - std.f32.sqrt(1.0 - steep * steep)) + maxf(sink, 0.0) * 1.1
+    let room = j.pos.y - high
+    (sink > -5.0 && room < loss + 45.0) || room < 25.0
+}
+
+/// One enemy pilot decides what to do.
+fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
+    let e = w.jets[i]
+    let t = w.jets[foe]
+    let gap = t.pos.sub(e.pos)
+    let dist = maxf(gap.len(), 1.0)
+    let to = gap.mul(1.0 / dist)
+    let nose_on = to.dot(e.f)
+    let chased = 0.0 - to.dot(t.f)
+    e.think -= dt
+    if e.think <= 0.0 {
+        e.think = 1.1 + w.rand() * 1.6
+        e.jink = w.spread()
+    }
+    let lead = lead_point(e, t)
+    let dir: V3 = lead.sub(e.pos).unit()
+    let hard: f32 = 0.24 + e.skill * 0.66
+    let thr: f32 = 0.95
+    // A green pilot loses sight of you now and then and just flies on, which is your chance.
+    if e.jink > e.skill * 1.7 && dist > 300.0 {
+        dir = v3(e.f.x + e.r.x * 0.3, (1400.0 - e.pos.y) * 0.0003, e.f.z + e.r.z * 0.3).unit()
+        hard = 0.25
+        thr = 0.6
+    }
+    // Someone on my tail: break across their nose.
+    if chased > 0.93 && nose_on < 0.2 && dist < 1500.0 && t.alive == 1 {
+        let across = e.vel.cross(v3(0.0, 1.0, 0.0)).unit()
+        let side = if e.jink > 0.0 { 1.0 } else { -1.0 }
+        dir = e.f.add(across.mul(side * (0.45 + e.skill * 1.1))).add(v3(0.0, e.jink * 0.35, 0.0)).unit()
+    }
+    // Slow: unload and run for speed.
+    if e.speed < 115.0 {
+        dir = v3(e.f.x, -0.12, e.f.z).unit()
+        hard = 0.3
+        thr = 1.0
+    }
+    if e.speed > 290.0 { thr = 0.45 }
+    // Too close behind the target: do not ram it.
+    if dist < 160.0 && nose_on > 0.8 {
+        dir = e.f.add(e.u.mul(0.5)).unit()
+        thr = 0.4
+    }
+    if e.pos.y > 4500.0 { dir.y = minf(dir.y, -0.1) }
+    if must_pull_up(e) || e.pos.y < floor_at(e.pos.x, e.pos.z) + 220.0 {
+        dir = v3(e.f.x, 0.75, e.f.z).unit()
+        hard = 1.0
+    }
+    let ask = steer_to(e, dir.unit(), hard)
+    // Guns: short bursts, and only when the lead is right.
+    let off = lead.sub(e.pos).unit().dot(e.f)
+    let fire: bool = false
+    e.gun_wait -= dt
+    if e.gun_wait <= 0.0 && dist < 850.0 && off > 0.9985 && t.alive == 1 {
+        e.burst = 0.35 + e.skill * 0.6
+        e.gun_wait = 2.6 - e.skill * 1.3
+    }
+    if e.burst > 0.0 {
+        e.burst -= dt
+        fire = true
+    }
+    e.missile_wait -= dt
+    if w.mode == 1 && w.wave >= 3 && e.missile_wait <= 0.0 && nose_on > 0.93 && dist > 650.0 && dist < 2400.0 && to.dot(t.f) > -0.2 {
+        launch(mut w, i, foe.to_i32())
+        e.missile_wait = 15.0 - e.skill * 5.0
+    }
+    // Dodge a missile with flares.
+    for m in 0..MISSILES {
+        let s = w.missiles[m]
+        if s.life > 0.0 && s.target == i.to_i32() && s.decoy < 0 && e.drop <= 0.0 && s.pos.sub(e.pos).len() < 700.0 {
+            e.drop = 7.0
+            if w.rand() < e.skill * 0.55 { drop_flares(mut w, i) }
+        }
+    }
+    e.drop -= dt
+    w.jets[i] = e
+    Stick { x: ask.roll, y: ask.pitch, rudder: ask.rudder, throttle: thr, fire: fire }
+}
+
+fn trails(mut w: World, i: u64, dt: f32) {
+    let j = w.jets[i]
+    // Vapour from the wing tips in a hard turn.
+    if j.g > 4.6 || j.stall > 0.4 {
+        if w.rand() < dt * 60.0 {
+            let back = j.pos.sub(j.f.mul(3.5))
+            puff(mut w, back.add(j.r.mul(4.9)), j.vel.mul(0.06), 0.9, 0.55, 3)
+            puff(mut w, back.sub(j.r.mul(4.9)), j.vel.mul(0.06), 0.9, 0.55, 3)
+        }
+    }
+    let weak = if i == 0 { 45.0 } else { 34.0 }
+    if j.hp < weak && w.rand() < dt * 26.0 {
+        puff(mut w, j.pos.sub(j.f.mul(6.0)), j.vel.mul(0.2), 1.7, 2.2, 0)
+    }
+}
+
+/// Pick the enemy nearest the player's nose.
+fn pick_target(mut w: World) {
+    let me = w.jets[0]
+    let best: f32 = -1.0e9
+    let who: i32 = NO_ONE
+    for i in 1..JETS {
+        if w.jets[i].alive == 1 {
+            let d = w.jets[i].pos.sub(me.pos)
+            let n = maxf(d.len(), 1.0)
+            let mark = d.dot(me.f) / n * 1.4 - n / 3000.0 + (if w.target == i.to_i32() { 0.12 } else { 0.0 })
+            if mark > best {
+                best = mark
+                who = i.to_i32()
+            }
+        }
+    }
+    if who != w.target { w.lock = 0.0 }
+    w.target = who
+}
+
+fn tick(mut w: World, stick: Stick, easy: bool, dt: f32) {
+    w.time += dt
+    let live: i32 = 0
+    for i in 1..JETS {
+        if w.jets[i].alive == 1 {
+            live += 1
+            let ask = pilot(mut w, i, 0, dt)
+            let e = w.jets[i]
+            e.throttle += (ask.throttle - e.throttle) * minf(1.0, dt * 1.5)
+            let bump = w.spread()
+            fly(mut e, ask.y, ask.x, ask.rudder, bump, dt)
+            w.jets[i] = e
+            if ask.fire {
+                e.smoke -= dt
+                if e.smoke <= 0.0 {
+                    e.smoke = 0.075
+                    let to = lead_point(e, w.jets[0]).sub(e.pos).unit()
+                    shoot(mut w, i, e.f.mix(to, 0.5).unit(), 0.013 - e.skill * 0.007)
+                }
+                w.jets[i].smoke = e.smoke
+            }
+            if e.pos.y < floor_at(e.pos.x, e.pos.z) + 3.0 { hurt(mut w, i, 1.0e6, NO_ONE, 0) }
+            trails(mut w, i, dt)
+        }
+    }
+
+    if w.jets[0].alive == 1 {
+        let me: Jet = w.jets[0]
+        let ask: Ask = Ask { pitch: stick.y, roll: stick.x, rudder: stick.rudder }
+        let throttle: f32 = stick.throttle
+        w.pull_up = maxf(w.pull_up - dt, 0.0)
+        if w.mode == 0 {
+            // The title screen flies itself.
+            let s = pilot(mut w, 0, 1, dt)
+            ask = Ask { pitch: s.y, roll: s.x, rudder: s.rudder }
+            throttle = s.throttle * 0.9
+            me = w.jets[0]
+            me.burst = 0.0
+        } else {
+            let danger = must_pull_up(me)
+            if danger { w.pull_up = 0.35 }
+            if easy {
+                ask = assist(me, stick.x, stick.y)
+                ask.rudder = stick.rudder
+                if danger {
+                    ask = assist(me, 0.0, 0.0)
+                    if absf(bank_of(me)) < 1.2 { ask.pitch = 1.0 }
+                }
+            }
+        }
+        me.throttle += (throttle - me.throttle) * minf(1.0, dt * 2.0)
+        let bump = w.spread()
+        fly(mut me, ask.pitch, ask.roll, ask.rudder, bump, dt)
+        if me.pos.y > 9000.0 { me.vel.y = minf(me.vel.y, 0.0) }
+        me.gun_wait -= dt
+        w.jets[0] = me
+        // Blood drains from the head in a long hard turn, and comes back when you ease off.
+        let load = maxf(me.g - 7.2, 0.0) * 0.16
+        w.dim = clampf(w.dim + (if load > 0.0 { load } else { -0.5 }) * dt, 0.0, 0.85)
+        w.shake = maxf(maxf(w.shake - dt * 1.6, me.stall * 0.22), maxf(me.g - 7.0, 0.0) * 0.03)
+
+        pick_target(mut w)
+        w.lead_ok = 0
+        if w.target >= 0 {
+            let t = w.jets[w.target.to_u64()]
+            let gap = t.pos.sub(me.pos)
+            let dist = maxf(gap.len(), 1.0)
+            let lead = lead_point(me, t)
+            w.lead = lead
+            let lead_dir = lead.sub(me.pos).unit()
+            if dist < 1250.0 && lead_dir.dot(me.f) > 0.3 { w.lead_ok = 1 }
+            let seen = gap.dot(me.f) / dist > 0.94 && dist < 3000.0 && dist > 250.0 && w.missiles_left > 0
+            w.lock = clampf(w.lock + (if seen { dt * 1.1 } else { 0.0 - dt * 1.8 }), 0.0, 1.0)
+            if w.mode == 1 && stick.fire && me.gun_wait <= 0.0 {
+                w.jets[0].gun_wait = 0.05
+                w.ev_gun += 1
+                // A little help: rounds bend toward the lead circle when you are nearly on it.
+                let on = ramp(0.9975, 0.9994, lead_dir.dot(me.f)) * 0.8
+                shoot(mut w, 0, me.f.mix(lead_dir, on).unit(), 0.0022)
+            }
+        } else {
+            w.lock = 0.0
+            if w.mode == 1 && stick.fire && me.gun_wait <= 0.0 {
+                w.jets[0].gun_wait = 0.05
+                w.ev_gun += 1
+                shoot(mut w, 0, me.f, 0.0022)
+            }
+        }
+        trails(mut w, 0, dt)
+        if me.pos.y < floor_at(me.pos.x, me.pos.z) + 3.0 {
+            if w.mode == 1 { hurt(mut w, 0, 1.0e6, NO_ONE, 0) } else { reset(mut w, 0) }
+        }
+    }
+    move_shots(mut w, dt)
+    move_missiles(mut w, dt)
+    move_small(mut w, dt)
+    w.flash = maxf(w.flash - dt * 1.8, 0.0)
+
+    if w.mode == 1 && live == 0 {
+        w.wave_wait += dt
+        if w.wave_wait > 2.4 {
+            w.wave_wait = 0.0
+            start_wave(mut w)
+        }
+    }
+    if w.mode == 0 {
+        w.title_view += dt
+        if live == 0 { reset(mut w, 0) }
+    }
+    if w.mode == 2 {
+        w.over_wait -= dt
+        w.shake = maxf(w.shake - dt, 0.0)
+        if w.over_wait <= 0.0 { w.mode = 3 }
+    }
+}
+
+/// The camera hangs behind the jet and swings a little late, so turns feel heavy.
+fn move_camera(mut w: World, dt: f32) {
+    let me = w.jets[0]
+    if me.alive == 0 {
+        let back = w.cam.pos.add(me.vel.mul(0.15 * dt)).add(v3(0.0, 6.0 * dt, 0.0))
+        w.cam.pos = back
+        w.cam.f = w.cam.f.mix(me.pos.sub(back).unit(), minf(1.0, dt * 1.5)).unit()
+        w.cam.u = w.cam.u.mix(v3(0.0, 1.0, 0.0), minf(1.0, dt)).unit()
+    } else {
+        if w.mode == 0 {
+            // Circle the title jet slowly.
+            let a = w.title_view * 0.22 + 2.5
+            let level = v3(me.f.x, 0.0, me.f.z).unit()
+            let across = v3(0.0, 1.0, 0.0).cross(level).unit()
+            let out = level.mul(std.f32.cos(a)).add(across.mul(std.f32.sin(a))).mul(23.0 * maxf(w.cam_back, 1.0)).add(v3(0.0, 5.0, 0.0))
+            w.cam.pos = me.pos.add(out)
+            w.cam.f = me.pos.sub(w.cam.pos).unit()
+            w.cam.u = v3(0.0, 1.0, 0.0)
+        } else {
+            let kf = 1.0 - std.f32.exp(-7.0 * dt)
+            let ku = 1.0 - std.f32.exp(-5.0 * dt)
+            w.cam.f = w.cam.f.mix(me.f, kf).unit()
+            w.cam.u = w.cam.u.mix(me.u, ku).unit()
+            w.cam.pos = me.pos.sub(w.cam.f.mul((21.0 + me.throttle * 3.0) * maxf(w.cam_back, 1.0))).add(w.cam.u.mul(5.6 * maxf(w.cam_back, 1.0)))
+        }
+    }
+    let low = floor_at(w.cam.pos.x, w.cam.pos.z) + 4.0
+    if w.cam.pos.y < low { w.cam.pos.y = low }
+    w.cam.r = w.cam.u.cross(w.cam.f).unit()
+    w.cam.u = w.cam.f.cross(w.cam.r).unit()
+}
+
+/// Advance the game by one drawn frame, in fixed steps of 1/120 second.
+pub fn advance(mut w: World, stick: Stick, easy: bool, missile: bool, flare: bool, dt: f32) {
+    if w.mode == 1 {
+        if missile && w.missile_was == 0 && w.missiles_left > 0 && w.lock >= 1.0 && w.target >= 0 {
+            w.missiles_left -= 1
+            launch(mut w, 0, w.target)
+            w.lock = 0.3
+        }
+        if flare && w.flare_was == 0 && w.flares_left > 0 {
+            w.flares_left -= 1
+            drop_flares(mut w, 0)
+        }
+    }
+    w.missile_was = if missile { 1 } else { 0 }
+    w.flare_was = if flare { 1 } else { 0 }
+    w.carry = minf(w.carry + dt, 0.1)
+    let step = 1.0 / 120.0
+    while w.carry >= step {
+        w.carry -= step
+        tick(mut w, stick, easy, step)
+    }
+    move_camera(mut w, minf(dt, 0.1))
+}

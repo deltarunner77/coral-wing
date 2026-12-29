@@ -1,0 +1,88 @@
+/// The few functions the web page calls. Everything else in the game is behind these.
+namespace jet
+
+@export("jet_size") pub fn jet_size() -> u32 { std.mem.size_of<World>().to_u32() }
+
+/// Start over. mode 0 is the self-flying title, mode 1 is a new game.
+@export("jet_reset") pub fn jet_reset(mut w: World, seed: u32, mode: i32) {
+    if seed != 0 { w.rng = seed }
+    reset(mut w, mode)
+}
+
+@export("jet_step")
+pub fn jet_step(mut w: World, x: f32, y: f32, rudder: f32, throttle: f32, buttons: u32, dt: f32) {
+    let s = Stick {
+        x: clampf(x, -1.0, 1.0), y: clampf(y, -1.0, 1.0), rudder: clampf(rudder, -1.0, 1.0)
+        throttle: clampf(throttle, 0.0, 1.0), fire: buttons & 1 != 0
+    }
+    advance(mut w, s, buttons & 8 != 0, buttons & 2 != 0, buttons & 4 != 0, clampf(dt, 0.0, 0.1))
+}
+
+/// Draw the current moment into fb (colours) and zb (depth), ww by hh pixels. unit scales the sight.
+@export("jet_draw")
+pub fn jet_draw(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, unit: f32) {
+    if ww < 16 || hh < 16 || ww > 4096 || hh > 4096 { return }
+    let n = (ww * hh).to_u64()
+    if fb.len() < n || zb.len() < n { return }
+    paint(mut w, mut fb, mut zb, ww, hh, unit)
+}
+
+/// Numbers for the page's text and sounds.
+@export("jet_read")
+pub fn jet_read(w: World, mut out: [f32]) {
+    if out.len() < 40 { return }
+    let me = w.jets[0]
+    let live: i32 = 0
+    for i in 1..JETS { live += w.jets[i].alive }
+    let coming: i32 = 0
+    for i in 0..MISSILES {
+        if w.missiles[i].life > 0.0 && w.missiles[i].target == 0 && w.missiles[i].decoy < 0 { coming += 1 }
+    }
+    let gap: f32 = 0.0
+    if w.target >= 0 { gap = w.jets[w.target.to_u64()].pos.sub(me.pos).len() }
+    out[0] = w.mode.to_f32()
+    out[1] = w.score.to_f32()
+    out[2] = w.wave.to_f32()
+    out[3] = w.kills.to_f32()
+    out[4] = maxf(me.hp, 0.0)
+    out[5] = me.speed
+    out[6] = me.pos.y
+    out[7] = me.g
+    out[8] = me.alpha * 57.29578
+    out[9] = me.mach
+    out[10] = me.stall
+    out[11] = me.throttle
+    out[12] = w.missiles_left.to_f32()
+    out[13] = w.flares_left.to_f32()
+    out[14] = w.lock
+    out[15] = w.pull_up
+    out[16] = w.flash
+    out[17] = w.dim
+    out[18] = live.to_f32()
+    out[19] = coming.to_f32()
+    out[20] = gap
+    out[21] = w.wave_wait
+    out[22] = w.ev_gun.to_f32()
+    out[23] = w.ev_hit.to_f32()
+    out[24] = w.ev_boom.to_f32()
+    out[25] = w.ev_hurt.to_f32()
+    out[26] = w.ev_missile.to_f32()
+    out[27] = w.ev_flare.to_f32()
+    out[28] = w.ev_wave.to_f32()
+    out[29] = bank_of(me) * 57.29578
+    out[30] = std.f32.asin(clampf(me.f.y, -1.0, 1.0)) * 57.29578
+    out[31] = w.lead_ok.to_f32()
+    out[32] = me.pos.y - floor_at(me.pos.x, me.pos.z)
+    let on: f32 = 0.0
+    if w.lead_ok == 1 && w.lead.sub(me.pos).unit().dot(me.f) > 0.9988 { on = 1.0 }
+    out[33] = on
+    // Where the lead point lies from the cockpit: right, up, ahead.
+    let to: V3 = me.f
+    if w.target >= 0 { to = w.lead.sub(me.pos).unit() }
+    out[34] = to.dot(me.r)
+    out[35] = to.dot(me.u)
+    out[36] = to.dot(me.f)
+    out[37] = me.beta * 57.29578
+    out[38] = me.vel.y
+    out[39] = 0.0
+}

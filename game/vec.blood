@@ -1,0 +1,51 @@
+/// Small vector and number helpers. x is east, y is up, z is north.
+namespace jet
+
+@repr(C) @derive(Copy)
+pub struct V3 { x: f32, y: f32, z: f32 }
+
+@inline pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x: x, y: y, z: z } }
+@inline pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+@inline pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+@inline pub fn V3.mul(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+@inline pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn V3.cross(a: V3, b: V3) -> V3 {
+    v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+@inline pub fn V3.len(a: V3) -> f32 { std.f32.sqrt(a.dot(a)) }
+@inline pub fn V3.unit(a: V3) -> V3 {
+    let n = a.len()
+    if n > 0.000001 { a.mul(1.0 / n) } else { v3(0.0, 0.0, 1.0) }
+}
+/// a moved a share k of the way to b.
+@inline pub fn V3.mix(a: V3, b: V3, k: f32) -> V3 { a.add(b.sub(a).mul(k)) }
+
+@inline pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else { if x > hi { hi } else { x } }
+}
+@inline pub fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline pub fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline pub fn absf(a: f32) -> f32 { if a < 0.0 { 0.0 - a } else { a } }
+/// 0 below a, 1 above b, smooth between.
+@inline pub fn ramp(a: f32, b: f32, x: f32) -> f32 {
+    let t = clampf((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A repeatable hash of a grid cell, from 0 to 1.
+@overflow(wrap) @inline
+pub fn hash2(x: i32, z: i32) -> f32 {
+    let h: u32 = x.to_u32() * 374761393 + z.to_u32() * 668265263
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    (h & 0xffff).to_f32() / 65535.0
+}
+
+/// The next step of a xorshift generator.
+@overflow(wrap) @inline
+pub fn next_rng(s: u32) -> u32 {
+    let x: u32 = s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x ^ (x << 5)
+}

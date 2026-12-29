@@ -1,0 +1,115 @@
+/// Everything the game remembers between frames. The web page owns the memory; Blood owns the rules.
+namespace jet
+
+pub const JETS: u64 = 6
+pub const SHOTS: u64 = 160
+pub const MISSILES: u64 = 10
+pub const FLARES: u64 = 16
+pub const PARTS: u64 = 420
+pub const GRID: u64 = 64
+
+@repr(C) @derive(Copy)
+pub struct Jet {
+    pos: V3, vel: V3
+    /// Body axes: nose, right wing, canopy.
+    f: V3, r: V3, u: V3
+    /// Turn rates in radians a second: roll, pitch, yaw.
+    p: f32, q: f32, w: f32
+    throttle: f32
+    hp: f32
+    alpha: f32, beta: f32, g: f32, speed: f32, mach: f32
+    /// 0 flying cleanly, 1 fully stalled.
+    stall: f32
+    alive: i32
+    gun_wait: f32, missile_wait: f32
+    think: f32, jink: f32, burst: f32
+    skill: f32
+    smoke: f32
+    drop: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Shot { pos: V3, vel: V3, life: f32, owner: i32 }
+
+@repr(C) @derive(Copy)
+pub struct Missile { pos: V3, vel: V3, life: f32, target: i32, owner: i32, decoy: i32 }
+
+@repr(C) @derive(Copy)
+pub struct Flare { pos: V3, vel: V3, life: f32 }
+
+/// kind: 0 smoke, 1 fire, 2 spark, 3 vapour.
+@repr(C) @derive(Copy)
+pub struct Part { pos: V3, vel: V3, life: f32, full: f32, size: f32, kind: i32 }
+
+@repr(C) @derive(Copy)
+pub struct Cam { pos: V3, f: V3, r: V3, u: V3, fl: f32, cx: f32, cy: f32 }
+
+/// What the pilot asks for this frame.
+@repr(C) @derive(Copy)
+pub struct Stick { x: f32, y: f32, rudder: f32, throttle: f32, fire: bool }
+
+@repr(C)
+pub struct World {
+    rng: u32
+    /// 0 title, 1 flying, 2 shot down, 3 over.
+    mode: i32
+    time: f32, carry: f32
+    score: i32, wave: i32, kills: i32
+    wave_wait: f32, over_wait: f32, title_view: f32
+    missiles_left: i32, flares_left: i32
+    target: i32, lock: f32
+    pull_up: f32, shake: f32, flash: f32, dim: f32
+    fire_was: i32, missile_was: i32, flare_was: i32
+    shots_n: u64, parts_n: u64, flares_n: u64
+    /// Counters the page watches to play sounds.
+    ev_gun: i32, ev_hit: i32, ev_boom: i32, ev_hurt: i32, ev_missile: i32, ev_flare: i32, ev_wave: i32
+    lead: V3, lead_ok: i32
+    cam: Cam
+    /// How much further back the camera sits on a tall, narrow screen.
+    cam_back: f32
+    jets: [Jet; 6]
+    shots: [Shot; 160]
+    missiles: [Missile; 10]
+    flares: [Flare; 16]
+    parts: [Part; 420]
+    /// Scratch for the terrain mesh: ground height and view-space corner.
+    gh: [f32; 4096]
+    gp: [V3; 4096]
+    sky: [u32; 1024]
+}
+
+pub fn World.rand(mut w: World) -> f32 {
+    w.rng = next_rng(w.rng)
+    (w.rng & 0xffff).to_f32() / 65535.0
+}
+/// A random number from -1 to 1.
+pub fn World.spread(mut w: World) -> f32 { w.rand() * 2.0 - 1.0 }
+
+// ---- The ground: islands made from a few layers of smooth noise ----
+
+fn noise(x: f32, z: f32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fz = std.f32.floor(z)
+    let ix = fx.to_i32()
+    let iz = fz.to_i32()
+    let tx = x - fx
+    let tz = z - fz
+    let sx = tx * tx * (3.0 - 2.0 * tx)
+    let sz = tz * tz * (3.0 - 2.0 * tz)
+    let a = hash2(ix, iz)
+    let b = hash2(ix.wrapping_add(1), iz)
+    let c = hash2(ix, iz.wrapping_add(1))
+    let d = hash2(ix.wrapping_add(1), iz.wrapping_add(1))
+    let top = a + (b - a) * sx
+    let low = c + (d - c) * sx
+    top + (low - top) * sz
+}
+
+/// Ground height in metres. Zero or less is sea.
+pub fn ground(x: f32, z: f32) -> f32 {
+    let n = noise(x / 3100.0, z / 3100.0) * 0.62 + noise(x / 1150.0 + 40.0, z / 1150.0) * 0.27
+        + noise(x / 420.0, z / 420.0 + 90.0) * 0.11
+    let h = n - 0.545
+    if h <= 0.0 { h * 400.0 } else { h * 900.0 + h * h * 7200.0 }
+}
+@inline pub fn floor_at(x: f32, z: f32) -> f32 { maxf(ground(x, z), 0.0) }

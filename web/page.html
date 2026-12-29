@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coral Wing dogfight</title>
+<meta name="claude:search" content="A 3D jet dogfight game that runs in the browser. You fly a white and coral jet over low-poly islands at sunset, line up guns and missiles on enemy jets, and survive waves that get harder. Lift, drag, stalls and g-forces follow a real flight model. Plays with a keyboard or by touch. Also known as: flight simulator, fighter jet game, air combat shooter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{--deep:#0c3546;--deeper:#08222f;--pale:#fff6ec;--coral:#d43a2b;--mint:#c9f5df}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#8fb9c4;color:var(--pale);color-scheme:dark;font:500 16px/1.45 Barlow,system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+[hidden]{display:none!important}
+.num,h1,h2{font-family:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
+.veil{position:fixed;inset:0;pointer-events:none;opacity:0}
+#red{background:radial-gradient(ellipse at center,transparent 45%,#d4281ccc)}
+#dark{background:radial-gradient(ellipse at center,#0008 0,#000 62%)}
+
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px #06202dd0,0 0 10px #06202d70}
+#tl{position:absolute;left:16px;top:12px}
+#score{font-size:44px;line-height:1}
+#wave{font-size:17px;margin-top:2px}
+#hull{width:132px;height:9px;border-radius:5px;background:#08222f90;margin-top:8px;overflow:hidden}
+#hull i{display:block;height:100%;width:100%;background:var(--mint)}
+#say{position:absolute;left:16px;right:16px;top:21%;text-align:center;font:600 25px/1.15 "Barlow Condensed","Arial Narrow",sans-serif;min-height:30px}
+#say.bad{font-size:32px;color:#fff}
+#say.bad span{background:var(--coral);border-radius:7px;padding:3px 14px 5px;text-shadow:none}
+#dials{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:clamp(12px,3vw,34px)}
+#dials div{text-align:center;font-size:14px;line-height:1.15}
+#dials b{display:block;font:700 27px/1 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
+#top{position:absolute;right:14px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:auto}
+#top button{background:#08222fa8;border-radius:22px;padding:0 15px;font-weight:600;font-size:15px;text-shadow:none}
+
+#touch{position:fixed;inset:0;pointer-events:none}
+#pad{position:absolute;left:0;bottom:0;width:54%;height:62%;pointer-events:auto;touch-action:none}
+#base,#knob{position:absolute;border-radius:50%;translate:-50% -50%;pointer-events:none}
+#base{width:128px;height:128px;border:2px solid #fff9;background:#08222f55}
+#knob{width:58px;height:58px;background:#fff6eccc;box-shadow:0 2px 8px #0006}
+#keys{position:absolute;right:14px;bottom:18px;width:186px;height:196px}
+#keys button{position:absolute;border-radius:50%;pointer-events:auto;touch-action:none;background:#08222f99;border:2px solid #fff9;font-weight:600;font-size:14px;line-height:1.1;text-shadow:none}
+#keys button.on{background:#fff6ec;color:var(--deeper)}
+#tfire{right:0;bottom:0;width:98px;height:98px;background:var(--coral)!important;font-size:18px!important}
+#tfire.on{background:#fff6ec!important}
+#tmis{right:4px;bottom:112px;width:74px;height:74px}
+#tmis.ready{background:#1d7a5c;border-color:var(--mint)}
+#tfla{right:110px;bottom:14px;width:70px;height:70px}
+#tspd{right:94px;bottom:98px;width:66px;height:66px}
+body.touch #dials{bottom:auto;top:120px;left:16px;right:auto;justify-content:flex-start;gap:14px;flex-wrap:wrap;width:calc(100% - 130px)}
+body.touch #dials b{font-size:21px}
+body.touch #dials div{font-size:13px}
+body.touch #say{top:25%}
+
+.panel{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:auto;background:linear-gradient(#0c354600 24%,#0c3546d9 58%,#08222ff5);padding:24px max(5vw,18px) clamp(20px,5vh,54px);touch-action:auto}
+.panel>div{width:100%;max-width:980px;margin:0 auto}
+h1{font-size:clamp(46px,9vw,84px);line-height:.95;margin:0 0 8px;text-shadow:0 2px 18px #06202d99}
+h2{font-size:clamp(38px,7vw,60px);line-height:1;margin:0 0 6px}
+.panel p{margin:0 0 16px;max-width:58ch;font-size:17px}
+.go{background:var(--coral);border-radius:30px;padding:0 34px;min-height:58px;font:700 25px "Barlow Condensed","Arial Narrow",sans-serif}
+.go:hover{background:#b92e21}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.opt{border:2px solid #fff6ec80;border-radius:26px;padding:0 18px;min-height:52px;font-weight:600}
+.opt:hover{border-color:#fff}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px 22px;margin:20px 0 0;font-size:15px}
+dl div{border-top:2px solid #fff6ec40;padding-top:7px}
+dt{font-weight:600}dd{margin:0;color:#dbe9ea}
+.stats{display:flex;flex-wrap:wrap;gap:8px 34px;margin:6px 0 20px}
+.stats b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+@media(max-height:520px){.panel{justify-content:flex-start;background:#0c3546e0}#score{font-size:32px}#say{top:12%}body.touch #dials{top:98px}dl{margin-top:12px}}
+</style>
+</head>
+<body>
+<canvas id="view" role="img" aria-label="Your jet over the islands"></canvas>
+<div id="red" class="veil"></div>
+<div id="dark" class="veil"></div>
+
+<div id="hud" hidden>
+  <div id="tl"><div id="score" class="num">0</div><div id="wave">Wave 1</div><div id="hull" role="img" aria-label="Hull strength"><i></i></div></div>
+  <div id="say" aria-live="polite"></div>
+  <div id="dials">
+    <div><b id="dspd">0</b>knots</div>
+    <div><b id="dalt">0</b>feet</div>
+    <div><b id="dg">1.0</b>g</div>
+    <div><b id="daoa">0°</b>wing angle</div>
+    <div><b id="dmis">4</b>missiles</div>
+    <div><b id="dfla">4</b>flares</div>
+  </div>
+</div>
+
+<div id="touch" hidden>
+  <div id="pad"><div id="base"></div><div id="knob"></div></div>
+  <div id="keys">
+    <button id="tfire">Fire</button><button id="tmis">Missile</button><button id="tfla">Flares</button><button id="tspd">Cruise</button>
+  </div>
+</div>
+<div id="top" hidden><button id="bpause">Pause</button><button class="bmute">Sound on</button></div>
+
+<section class="panel" id="title"><div>
+  <h1>Coral Wing</h1>
+  <p id="intro">Put the white cross on the red circle and fire. Pull too hard when you are slow and the wing stalls, just as a real one would.</p>
+  <div class="row"><button class="go" id="bgo" disabled>Loading</button><button class="opt bassist"></button><button class="opt binv"></button><button class="opt bmute">Sound on</button></div>
+  <dl id="kbd">
+    <div><dt>Arrow keys or WASD</dt><dd>Turn, climb and dive</dd></div>
+    <div><dt>Space</dt><dd>Guns</dd></div>
+    <div><dt>X</dt><dd>Missile, once the ring turns green</dd></div>
+    <div><dt>C</dt><dd>Flares, to fool a missile</dd></div>
+    <div><dt>Shift and Z</dt><dd>Afterburner and slow down</dd></div>
+    <div><dt>P and M</dt><dd>Pause and sound</dd></div>
+  </dl>
+</div></section>
+
+<section class="panel" id="over" hidden><div>
+  <h2 id="ohead">Shot down</h2>
+  <div class="stats"><div><b id="oscore">0</b>points</div><div><b id="obest">0</b>best on this device</div><div><b id="owave">1</b>wave reached</div><div><b id="okills">0</b>jets down</div></div>
+  <div class="row"><button class="go" id="bagain">Fly again</button><button class="opt bassist"></button><button class="opt binv"></button></div>
+</div></section>
+
+<section class="panel" id="pause" hidden><div>
+  <h2>Paused</h2>
+  <div class="row"><button class="go" id="bback">Keep flying</button><button class="opt" id="brestart">Start over</button><button class="opt bassist"></button><button class="opt binv"></button><button class="opt bmute">Sound on</button></div>
+</div></section>
+
+<script id="blood" type="application/octet-stream">__WASM__</script>
+<script>
+{
+// The game itself (flight, enemies, weapons, score and every pixel of the 3D picture) is the Blood
+// program in the block above. This script loads it, passes in the controls, shows what it drew, and
+// adds the text and the sounds.
+const $=i=>document.getElementById(i), all=c=>[...document.querySelectorAll(c)];
+const store={get(k,d){try{return localStorage.getItem('coralwing-'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('coralwing-'+k,v)}catch{}}};
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const view=$('view'), ctx=view.getContext('2d',{alpha:false});
+let E,W,OUT,FB=0,ZB=0,PX=0,w=0,h=0,unit=1,img=null,buf=null;
+let phase='title', last=0, budget=420000, slow=0, frames=0, R=new Float32Array(40), P=null;
+let assist=store.get('assist','1')==='1', invert=store.get('invert','0')==='1', mute=store.get('mute','0')==='1';
+let best=+store.get('best','0')||0, flown=0;
+
+// ---- Loading ----
+async function boot(){
+  const raw=atob($('blood').textContent.trim()), bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  E=(await WebAssembly.instantiate(bytes,{})).instance.exports;
+  E.__wasm_call_ctors?.();
+  const n=E.jet_size();
+  W=E.blood_alloc(n,16)>>>0; OUT=E.blood_alloc(160,16)>>>0;
+  new Uint8Array(E.memory.buffer,W,n).fill(0);
+  E.jet_reset(W,seed(),0);
+  size(); addEventListener('resize',size);
+  $('bgo').disabled=false; $('bgo').textContent='Take off';
+  requestAnimationFrame(frame);
+}
+const seed=()=>((Math.random()*4294967295)>>>0)||1;
+
+function size(){
+  const cw=innerWidth||800, ch=innerHeight||500, dpr=Math.min(devicePixelRatio||1,2);
+  const k=Math.min(Math.sqrt(budget/(cw*ch)),dpr);
+  const nw=Math.max(160,Math.round(cw*k)), nh=Math.max(120,Math.round(ch*k));
+  if(nw===w&&nh===h)return;
+  w=nw;h=nh;unit=h/ch*(Math.min(cw,ch)>700?1.2:1);
+  if(w*h>PX){
+    if(FB){E.blood_free(FB,PX*4);E.blood_free(ZB,PX*4)}
+    PX=w*h; FB=E.blood_alloc(PX*4,16)>>>0; ZB=E.blood_alloc(PX*4,16)>>>0;
+  }
+  view.width=w;view.height=h;img=null;
+  $('top').style.top=(48*(Math.min(cw,ch)>700?1.2:1)*2+4)+'px';
+}
+
+// ---- Controls ----
+const down=new Set(); let sx=0,sy=0,rud=0, stick={x:0,y:0,on:false}, tb={fire:false,mis:false,fla:false}, gear=0;
+const used=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyW','KeyA','KeyS','KeyD','KeyX','KeyC','KeyQ','KeyE','KeyZ','ShiftLeft','ShiftRight'];
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.code==='KeyM'&&!e.repeat)setMute(!mute);
+  if((e.code==='KeyP'||e.code==='Escape')&&!e.repeat){if(phase==='fly')pause();else if(phase==='pause')resume()}
+  if(e.code==='Enter'&&!e.repeat&&e.target.tagName!=='BUTTON'){if(phase==='title'||phase==='over')start();else if(phase==='pause')resume()}
+  if(phase==='fly'&&used.includes(e.code)){e.preventDefault();down.add(e.code)}
+});
+addEventListener('keyup',e=>down.delete(e.code));
+addEventListener('blur',()=>{down.clear();if(phase==='fly')pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&phase==='fly')pause()});
+document.addEventListener('contextmenu',e=>{if(phase==='fly')e.preventDefault()});
+const touchOn=()=>{document.body.classList.add('touch');$('kbd').hidden=true;$('touch').hidden=phase!=='fly';
+  $('intro').textContent='Drag on the left to steer. Put the white cross on the red circle and hold Fire. Pull too hard when you are slow and the wing stalls, just as a real one would.'};
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&!document.body.classList.contains('touch'))touchOn()},true);
+
+const pad=$('pad'); let pid=null,ox=0,oy=0;
+const place=(el,x,y)=>{el.style.left=x+'px';el.style.top=y+'px'};
+function rest(){const b=pad.getBoundingClientRect();pid=null;stick={x:0,y:0,on:false};place($('base'),92,b.height-96);place($('knob'),92,b.height-96)}
+pad.addEventListener('pointerdown',e=>{if(pid!==null)return;e.preventDefault();pid=e.pointerId;try{pad.setPointerCapture(pid)}catch{}
+  const b=pad.getBoundingClientRect();ox=e.clientX-b.left;oy=e.clientY-b.top;place($('base'),ox,oy);place($('knob'),ox,oy);stick={x:0,y:0,on:true}});
+pad.addEventListener('pointermove',e=>{if(e.pointerId!==pid)return;const b=pad.getBoundingClientRect();
+  let dx=e.clientX-b.left-ox,dy=e.clientY-b.top-oy;const n=Math.hypot(dx,dy),m=60;if(n>m){dx*=m/n;dy*=m/n}
+  place($('knob'),ox+dx,oy+dy);const c=v=>{v/=m;const a=Math.abs(v);return a<.1?0:Math.sign(v)*((a-.1)/.9)**1.25};stick={x:c(dx),y:c(-dy),on:true}});
+for(const t of['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(t,e=>{if(e.pointerId===pid)rest()});
+const hold=(id,key)=>{const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();tb[key]=true;b.classList.add('on');try{b.setPointerCapture(e.pointerId)}catch{}});
+  for(const t of['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,()=>{tb[key]=false;b.classList.remove('on')})};
+hold('tfire','fire');hold('tmis','mis');hold('tfla','fla');
+$('tspd').addEventListener('pointerdown',e=>{e.preventDefault();gear=(gear+1)%3;$('tspd').textContent=['Cruise','Burner','Slow'][gear]});
+
+function controls(dt){
+  const k=(...c)=>c.some(x=>down.has(x))?1:0, toward=(v,t)=>{const r=(t===0||t*v<0?7:3.6)*dt;return v<t?Math.min(t,v+r):Math.max(t,v-r)};
+  let x=k('ArrowRight','KeyD')-k('ArrowLeft','KeyA'), y=k('ArrowUp','KeyW')-k('ArrowDown','KeyS');
+  sx=toward(sx,x);sy=toward(sy,y);rud=toward(rud,k('KeyE')-k('KeyQ'));
+  let ax=sx,ay=sy; if(stick.on){ax=stick.x;ay=stick.y}
+  if(invert)ay=-ay;
+  let thr=[.8,1,.12][gear]; if(k('ShiftLeft','ShiftRight'))thr=1; if(k('KeyZ'))thr=.12;
+  const bits=(k('Space')||tb.fire?1:0)|(k('KeyX')||tb.mis?2:0)|(k('KeyC')||tb.fla?4:0)|(assist?8:0);
+  return[ax,ay,rud,thr,bits];
+}
+
+// ---- Screens ----
+function show(p){
+  phase=p; $('title').hidden=p!=='title';$('over').hidden=p!=='over';$('pause').hidden=p!=='pause';
+  $('hud').hidden=p==='title'||p==='over'; $('top').hidden=p!=='fly';
+  $('touch').hidden=!(p==='fly'&&document.body.classList.contains('touch')); if(!$('touch').hidden)rest();
+  if(p!=='fly'){engine(0);$('red').style.opacity=0;$('dark').style.opacity=0}
+}
+function start(){sound();down.clear();sx=sy=rud=0;gear=0;$('tspd').textContent='Cruise';tb={fire:false,mis:false,fla:false};flown=0;E.jet_reset(W,seed(),1);read();P=R.slice();last=0;show('fly');document.activeElement?.blur?.()}
+function pause(){down.clear();sx=sy=0;tb={fire:false,mis:false,fla:false};show('pause')}
+function resume(){last=0;show('fly');document.activeElement?.blur?.()}
+function finish(){
+  const s=R[1]|0, top=s>best; if(top){best=s;store.set('best',s)}
+  $('ohead').textContent=top&&s>0?'Shot down, with a new best':(R[32]<12?'Into the ground':'Shot down');
+  $('oscore').textContent=s.toLocaleString();$('obest').textContent=best.toLocaleString();$('owave').textContent=R[2]|0;$('okills').textContent=R[3]|0;
+  show('over');
+}
+function labels(){for(const b of all('.bassist')){b.textContent=assist?'Steering help: on':'Steering help: off';b.setAttribute('aria-pressed',assist)}
+  for(const b of all('.binv')){b.textContent=invert?'Up: dives':'Up: climbs'}
+  for(const b of all('.bmute')){b.textContent=mute?'Sound off':'Sound on';b.setAttribute('aria-pressed',!mute)}}
+function setMute(v){mute=v;store.set('mute',v?1:0);labels();if(master)master.gain.value=mute?0:.5}
+all('.bassist').forEach(b=>b.onclick=()=>{assist=!assist;store.set('assist',assist?1:0);labels()});
+all('.binv').forEach(b=>b.onclick=()=>{invert=!invert;store.set('invert',invert?1:0);labels()});
+all('.bmute').forEach(b=>b.onclick=()=>{sound();setMute(!mute)});
+$('bgo').onclick=start;$('bagain').onclick=start;$('brestart').onclick=start;$('bback').onclick=resume;$('bpause').onclick=pause;
+
+// ---- Sound, made on the spot ----
+let AC=null,master=null,eng=null,hiss=null,noise=null,beepAt=0;
+function sound(){
+  if(AC){AC.resume?.();return}
+  try{
+    AC=new (window.AudioContext||window.webkitAudioContext)(); master=AC.createGain();master.gain.value=mute?0:.5;master.connect(AC.destination);
+    noise=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    const src=AC.createBufferSource();src.buffer=noise;src.loop=true;hiss=AC.createBiquadFilter();hiss.type='lowpass';hiss.frequency.value=300;eng=AC.createGain();eng.gain.value=0;src.connect(hiss);hiss.connect(eng);eng.connect(master);src.start();
+  }catch{AC=null}
+}
+function engine(v,t=0){if(!AC)return;eng.gain.setTargetAtTime(v,AC.currentTime,.1);hiss.frequency.setTargetAtTime(220+t*900,AC.currentTime,.15)}
+function burst(len,freq,vol,type='lowpass'){if(!AC)return;const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain(),t=AC.currentTime;s.buffer=noise;f.type=type;f.frequency.setValueAtTime(freq,t);f.frequency.exponentialRampToValueAtTime(Math.max(40,freq*.2),t+len);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);s.connect(f);f.connect(g);g.connect(master);s.start(t,Math.random()*.5,len)}
+function tone(f,len,vol,type='square'){if(!AC)return;const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g);g.connect(master);o.start(t);o.stop(t+len)}
+function sounds(now){
+  const n=i=>R[i]-P[i];
+  if(n(22)>0)burst(.07,1500,.38,'bandpass'); if(n(23)>0)tone(880,.05,.14,'triangle');
+  if(n(24)>0)burst(1.3,900,1); if(n(25)>0)burst(.25,500,.8);
+  if(n(26)>0)burst(.9,2600,.5,'bandpass'); if(n(27)>0)burst(.5,3400,.3,'highpass'); if(n(28)>0){tone(523,.15,.1,'triangle')}
+  if(P[14]<1&&R[14]>=1)tone(1320,.18,.12,'triangle');
+  if(now>beepAt){if(R[19]>0){tone(1150,.07,.14);beepAt=now+140}else if(R[15]>0){tone(640,.12,.14);beepAt=now+260}else if(R[10]>.45){tone(330,.1,.12);beepAt=now+210}}
+  engine(.10+R[11]*.13,Math.max(0,R[11]-.4)+R[5]/900);
+}
+
+// ---- Each frame ----
+function read(){E.jet_read(W,OUT,40);R.set(new Float32Array(E.memory.buffer,OUT,40))}
+const memo={}; const text=(id,v)=>{if(memo[id]!==v){memo[id]=v;$(id).textContent=v}};
+let sayWas='';
+function say(t,bad){const k=(bad?'!':'')+t;if(k===sayWas)return;sayWas=k;const s=$('say');s.className=bad?'bad':'';s.textContent='';if(t){const i=document.createElement('span');i.textContent=t;s.append(i)}}
+function words(dt){
+  flown+=dt; const touch=document.body.classList.contains('touch');
+  text('score',(R[1]|0).toLocaleString());text('wave','Wave '+(R[2]|0)+(R[18]>0?', '+(R[18]|0)+(R[18]>1?' jets':' jet')+' left':''));
+  text('dspd',''+Math.round(R[5]*1.944));text('dalt',(Math.round(R[6]*3.281/10)*10).toLocaleString());text('dg',(Math.round(R[7]*10)/10).toFixed(1));text('daoa',Math.round(R[8])+'°');text('dmis',''+(R[12]|0));text('dfla',''+(R[13]|0));
+  const hp=$('hull').firstElementChild;hp.style.width=R[4]+'%';hp.style.background=R[4]<35?'#ff7a66':'';
+  $('tmis').classList.toggle('ready',R[14]>=1&&R[12]>0);
+  $('red').style.opacity=Math.min(.9,R[16]);$('dark').style.opacity=Math.min(.92,R[17]*1.1);
+  if(R[0]===2)say('');
+  else if(R[19]>0)say(touch?'Missile coming! Tap Flares':'Missile coming! Press C',true);
+  else if(R[15]>0)say(assist?'Pulling up':'Pull up!',true);
+  else if(R[10]>.45)say('Stall! Ease off and dive',true);
+  else if(R[18]===0)say('Wave '+(R[2]|0)+' clear');
+  else if(R[2]===1&&flown<14){
+    if(R[14]>=1)say(touch?'Locked on. Tap Missile, or line up the red circle and fire':'Locked on. Press X, or line up the red circle and fire');
+    else say(touch?'Drag left thumb toward the red box':'Steer toward the red box');}
+  else if(R[33]>0)say('Fire!');
+  else say('');
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=last?Math.min((now-last)/1000,.1):1/60; last=now;
+  if(phase==='pause')return;
+  try{
+    if(phase==='fly'){const c=controls(dt);E.jet_step(W,c[0],c[1],c[2],c[3],c[4],dt)}
+    else if(!calm||frames<2||phase==='over')E.jet_step(W,0,0,0,.7,8,dt);
+    if(!calm||phase!=='title'||frames<3)draw();
+    read();
+    if(phase==='fly'){sounds(now);words(dt);P=R.slice();if(R[0]===3)finish()}
+  }catch(err){console.error(err);trip()}
+  frames++;
+}
+let trips=0;
+function trip(){ // The Blood program checks its own arithmetic and stops rather than carry on wrong.
+  if(++trips>5)return; const was=phase; W&&new Uint8Array(E.memory.buffer,W,E.jet_size()).fill(0);
+  E.jet_reset(W,seed(),was==='fly'?1:0); read(); P=R.slice();
+}
+function draw(){
+  const t=performance.now();
+  E.jet_draw(W,FB,PX,ZB,PX,w,h,unit);
+  if(!img||buf!==E.memory.buffer){buf=E.memory.buffer;img=new ImageData(new Uint8ClampedArray(buf,FB,w*h*4),w,h)}
+  ctx.putImageData(img,0,0);
+  // Fit the picture's sharpness to this device's speed.
+  slow+=(performance.now()-t-slow)*.08;
+  if(frames%50===49){
+    if(slow>12&&budget>110000){budget*=.8;size()}
+    else if(slow<5.5&&budget<900000&&w<innerWidth*Math.min(devicePixelRatio||1,2)-1){budget*=1.2;size()}
+  }
+}
+labels(); if(matchMedia('(pointer: coarse)').matches)touchOn(); show('title');
+boot().catch(e=>{console.error(e);$('bgo').textContent='This browser cannot run it'});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,465 @@
+/// A small software renderer. Every pixel of the sky, sea, islands, jets and gun sight is worked out
+/// here and written into one buffer of colours, with a second buffer for depth.
+namespace jet
+
+@inline fn pack(r: f32, g: f32, b: f32) -> u32 {
+    0xff000000 | (clampf(b, 0.0, 255.0).to_u32() << 16) | (clampf(g, 0.0, 255.0).to_u32() << 8)
+        | clampf(r, 0.0, 255.0).to_u32()
+}
+@inline fn pack3(c: V3) -> u32 { pack(c.x, c.y, c.z) }
+
+/// Lay colour c over pixel p; a is 0 to 256.
+@overflow(wrap) @inline
+fn blend(p: u32, c: u32, a: u32) -> u32 {
+    let na: u32 = 256 - a
+    let rb = (((p & 0xff00ff) * na + (c & 0xff00ff) * a) >> 8) & 0xff00ff
+    let g = (((p & 0xff00) * na + (c & 0xff00) * a) >> 8) & 0xff00
+    0xff000000 | rb | g
+}
+
+/// Direction to a low afternoon sun.
+fn sun() -> V3 { v3(0.56, 0.40, 0.725) }
+
+fn haze() -> V3 { v3(247.0, 206.0, 170.0) }
+
+/// Sky colour by height above the horizon, 0 to 1.
+fn sky_at(e: f32) -> V3 {
+    let low = v3(247.0, 206.0, 170.0)
+    let mid = v3(133.0, 184.0, 199.0)
+    let top = v3(34.0, 94.0, 140.0)
+    if e < 0.22 { low.mix(mid, ramp(-0.02, 0.24, e)) } else { mid.mix(top, ramp(0.15, 0.95, e)) }
+}
+
+@inline fn to_view(c: Cam, p: V3) -> V3 {
+    let d = p.sub(c.pos)
+    v3(d.dot(c.r), d.dot(c.u), d.dot(c.f))
+}
+
+// ---- Background: sky and sea, one ray per pixel ----
+
+fn paint_sky(mut w: World, mut fb: [u32], zb: [f32], ww: i32, hh: i32) {
+    for i in 0..1024 {
+        w.sky[i] = pack3(sky_at(i.to_f32() / 1023.0))
+    }
+    let c = w.cam
+    let s = sun()
+    let n: u64 = 0
+    let sea_deep = v3(13.0, 92.0, 112.0)
+    let sea_lit = v3(38.0, 134.0, 146.0)
+    let fog = haze()
+    let height = maxf(c.pos.y, 2.0)
+    for y in 0..hh {
+        let vy = c.cy - y.to_f32()
+        let base = c.f.mul(c.fl).add(c.u.mul(vy)).sub(c.r.mul(c.cx))
+        let dx: f32 = base.x
+        let dy: f32 = base.y
+        let dz: f32 = base.z
+        for _x in 0..ww {
+            if zb[n] > 0.0 {
+                n += 1
+                dx += c.r.x
+                dy += c.r.y
+                dz += c.r.z
+                continue
+            }
+            let inv = 1.0 / std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+            let e = dy * inv
+            if e >= 0.0 {
+                let col: u32 = w.sky[(e * 1023.0).to_u32().to_u64() & 1023]
+                let glow = (dx * s.x + dy * s.y + dz * s.z) * inv
+                if glow > 0.86 {
+                    if glow > 0.9994 { col = 0xffe8fbff } else {
+                        let g = (glow - 0.86) * 7.14
+                        let g2 = g * g
+                        col = blend(col, 0xffc4ecff, (g2 * g2 * 190.0 + g2 * 40.0).to_u32())
+                    }
+                }
+                fb[n] = col
+            } else {
+                let t = height / (0.0 - e)
+                let far = t / 5200.0
+                let k = 0.70 - 0.70 / (1.0 + far * far)
+                let col: V3 = sea_deep
+                if t < 6000.0 {
+                    // Facets on the water, fading with distance, so speed and height can be seen.
+                    let gx = c.pos.x + dx * inv * t
+                    let gz = c.pos.z + dz * inv * t
+                    let near = 1.0 - t / 6000.0
+                    let cell = 0.021
+                    let a = std.f32.floor(gx * cell + gz * cell * 0.5)
+                    let b = std.f32.floor(gz * cell)
+                    let fx = gx * cell + gz * cell * 0.5 - a
+                    let fz = gz * cell - b
+                    let half: i32 = if fx + fz > 1.0 { 1 } else { 0 }
+                    let h = hash2(a.to_i32().wrapping_mul(2).wrapping_add(half), b.to_i32())
+                    let big = hash2(std.f32.floor(gx / 1400.0).to_i32(), std.f32.floor(gz / 1400.0).to_i32())
+                    col = sea_deep.mix(sea_lit, (h * 0.75 + big * 0.10) * near + 0.12)
+                    let shine = (dx * s.x - dy * s.y + dz * s.z) * inv
+                    if shine > 0.90 {
+                        let g = (shine - 0.90) * 10.0
+                        if h > 0.92 - g * 0.55 { col = col.mix(v3(255.0, 236.0, 200.0), g * near) }
+                    }
+                } else { col = sea_deep.mix(sea_lit, 0.12) }
+                col = col.mix(fog, k)
+                fb[n] = pack3(col)
+            }
+            n += 1
+            dx += c.r.x
+            dy += c.r.y
+            dz += c.r.z
+        }
+    }
+}
+
+// ---- Triangles ----
+
+/// Fill one triangle. Corners are screen x, screen y and 1/distance.
+fn fill(mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, a0: V3, b0: V3, c0: V3, col: u32) {
+    let a: V3 = a0
+    let b: V3 = b0
+    let c: V3 = c0
+    if b.y < a.y { let t = a; a = b; b = t }
+    if c.y < a.y { let t = a; a = c; c = t }
+    if c.y < b.y { let t = b; b = c; c = t }
+    let tall = c.y - a.y
+    if tall < 0.0001 { return }
+    if c.y < 0.0 || a.y > hh.to_f32() { return }
+    let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+    if absf(area) < 0.0001 { return }
+    // How 1/distance changes one pixel to the right, and one down.
+    let dzdx = ((b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y)) / area
+    let dzdy = ((c.z - a.z) * (b.x - a.x) - (b.z - a.z) * (c.x - a.x)) / area
+    let y0 = maxf(std.f32.ceil(a.y - 0.5), 0.0).to_i32()
+    let y1 = minf(std.f32.ceil(c.y - 0.5), hh.to_f32()).to_i32()
+    let long = (c.x - a.x) / tall
+    let s1 = if b.y - a.y > 0.0001 { (b.x - a.x) / (b.y - a.y) } else { 0.0 }
+    let s2 = if c.y - b.y > 0.0001 { (c.x - b.x) / (c.y - b.y) } else { 0.0 }
+    let wide = ww.to_f32()
+    for y in y0..y1 {
+        let py = y.to_f32() + 0.5
+        let xa: f32 = a.x + (py - a.y) * long
+        let xb: f32 = if py < b.y { a.x + (py - a.y) * s1 } else { b.x + (py - b.y) * s2 }
+        if xa > xb { let t = xa; xa = xb; xb = t }
+        let x0 = maxf(std.f32.ceil(xa - 0.5), 0.0).to_i32()
+        let x1 = minf(std.f32.ceil(xb - 0.5), wide).to_i32()
+        if x1 <= x0 { continue }
+        let z: f32 = a.z + (x0.to_f32() + 0.5 - a.x) * dzdx + (py - a.y) * dzdy
+        let row = (y * ww).to_u64()
+        for i in row + x0.to_u64()..row + x1.to_u64() {
+            if z > zb[i] {
+                zb[i] = z
+                fb[i] = col
+            }
+            z += dzdx
+        }
+    }
+}
+
+@inline fn project(c: Cam, p: V3) -> V3 {
+    let iz = 1.0 / p.z
+    v3(c.cx + p.x * c.fl * iz, c.cy - p.y * c.fl * iz, iz)
+}
+
+const NEAR: f32 = 0.6
+
+/// Draw a triangle given in view space, cutting off anything behind the lens.
+fn tri_view(c: Cam, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, a: V3, b: V3, d: V3, col: u32) {
+    let ia = a.z > NEAR
+    let ib = b.z > NEAR
+    let id = d.z > NEAR
+    if ia && ib && id {
+        fill(mut fb, mut zb, ww, hh, project(c, a), project(c, b), project(c, d), col)
+        return
+    }
+    if !ia && !ib && !id { return }
+    let from: [V3; 3] = [a, b, d]
+    let out: [V3; 4] = [a, a, a, a]
+    let n: u64 = 0
+    for i in 0..3 {
+        let p = from[i]
+        let q = from[(i + 1) % 3]
+        if p.z > NEAR {
+            out[n] = p
+            n += 1
+        }
+        if (p.z > NEAR) != (q.z > NEAR) {
+            out[n] = p.mix(q, (NEAR + 0.001 - p.z) / (q.z - p.z))
+            n += 1
+        }
+    }
+    if n >= 3 {
+        fill(mut fb, mut zb, ww, hh, project(c, out[0]), project(c, out[1]), project(c, out[2]), col)
+    }
+    if n == 4 {
+        fill(mut fb, mut zb, ww, hh, project(c, out[0]), project(c, out[2]), project(c, out[3]), col)
+    }
+}
+
+// ---- Islands ----
+
+const CELL: f32 = 230.0
+
+fn paint_land(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32) {
+    let c = w.cam
+    let ox = std.f32.floor(c.pos.x / CELL) - 31.0
+    let oz = std.f32.floor(c.pos.z / CELL) - 31.0
+    for k in 0..4096 {
+        let x = (ox + (k % 64).to_f32()) * CELL
+        let z = (oz + (k / 64).to_f32()) * CELL
+        let h = ground(x, z)
+        w.gh[k] = h
+        w.gp[k] = to_view(c, v3(x, maxf(h, 0.0), z))
+    }
+    let s = sun()
+    let fog = haze()
+    let edge_x = c.cx / c.fl + 0.05
+    let edge_y = c.cy / c.fl + 0.05
+    for j in 0..63 {
+        for i in 0..63 {
+            let k = j * 64 + i
+            let h0 = w.gh[k]
+            let h1 = w.gh[k + 1]
+            let h2 = w.gh[k + 64]
+            let h3 = w.gh[k + 65]
+            if h0 <= 0.0 && h1 <= 0.0 && h2 <= 0.0 && h3 <= 0.0 { continue }
+            let mid = w.gp[k].add(w.gp[k + 65]).mul(0.5)
+            if mid.z < -400.0 || absf(mid.x) > mid.z * edge_x + 700.0 || absf(mid.y) > mid.z * edge_y + 900.0 { continue }
+            let dist = mid.len()
+            if dist > 7100.0 { continue }
+            let far = dist / 4300.0
+            let mist = maxf(1.0 - 1.0 / (1.0 + far * far), ramp(5200.0, 7000.0, dist))
+            for half in 0..2 {
+                let first = half == 0
+                let a: f32 = maxf(if first { h0 } else { h3 }, 0.0)
+                let b: f32 = maxf(if first { h2 } else { h1 }, 0.0)
+                let d: f32 = maxf(if first { h1 } else { h2 }, 0.0)
+                if a + b + d <= 0.0 { continue }
+                // Slope of this facet gives its light.
+                let gx = if first { d - a } else { a - d }
+                let gz = if first { b - a } else { a - b }
+                let nrm = v3(0.0 - gx, CELL, 0.0 - gz).unit()
+                let lit = clampf(nrm.dot(s) * 0.95 + 0.30, 0.22, 1.12)
+                let high = (a + b + d) / 3.0
+                let odd = hash2((ox.to_i32() + i.to_i32()) * 2 + half.to_i32(), oz.to_i32() + j.to_i32())
+                let level = high + odd * 90.0 - 45.0
+                let col: V3 = if high < 26.0 { v3(238.0, 208.0, 150.0) } else {
+                    if level < 230.0 { v3(116.0, 150.0, 78.0).mix(v3(152.0, 164.0, 84.0), odd) } else {
+                        if level < 560.0 { v3(146.0, 128.0, 88.0).mix(v3(168.0, 120.0, 92.0), odd) } else {
+                            if level < 860.0 { v3(150.0, 112.0, 104.0) } else { v3(255.0, 246.0, 236.0) }
+                        }
+                    }
+                }
+                if nrm.y < 0.72 && level > 120.0 { col = col.mix(v3(128.0, 98.0, 96.0), 0.6) }
+                // Shade falls toward violet, not black.
+                let shade = col.mix(v3(86.0, 74.0, 118.0), clampf(1.0 - lit, 0.0, 0.75)).mul(minf(lit + 0.35, 1.06))
+                let paint = pack3(shade.mix(fog, mist))
+                let p0 = if first { w.gp[k] } else { w.gp[k + 65] }
+                let p1 = if first { w.gp[k + 64] } else { w.gp[k + 1] }
+                let p2 = if first { w.gp[k + 1] } else { w.gp[k + 64] }
+                tri_view(c, mut fb, mut zb, ww, hh, p0, p1, p2, paint)
+            }
+        }
+    }
+}
+
+// ---- Soft round things: clouds, smoke, fire ----
+
+fn soft(mut fb: [u32], zb: [f32], ww: i32, hh: i32, at: V3, radius: f32, col: u32, strength: f32) {
+    let x0 = maxf(at.x - radius, 0.0).to_i32()
+    let x1 = minf(at.x + radius + 1.0, ww.to_f32()).to_i32()
+    let y0 = maxf(at.y - radius, 0.0).to_i32()
+    let y1 = minf(at.y + radius + 1.0, hh.to_f32()).to_i32()
+    if x1 <= x0 || y1 <= y0 { return }
+    let k = 1.0 / (radius * radius)
+    for y in y0..y1 {
+        let dy = y.to_f32() + 0.5 - at.y
+        let ry = 1.0 - dy * dy * k
+        if ry <= 0.0 { continue }
+        let row = (y * ww).to_u64()
+        for x in x0..x1 {
+            let dx = x.to_f32() + 0.5 - at.x
+            let r = ry - dx * dx * k
+            if r > 0.0 {
+                let i = row + x.to_u64()
+                if at.z > zb[i] {
+                    let a = r * (2.0 - r) * strength
+                    fb[i] = blend(fb[i], col, (a * 256.0).to_u32())
+                }
+            }
+        }
+    }
+}
+
+fn paint_clouds(w: World, mut fb: [u32], zb: [f32], ww: i32, hh: i32) {
+    let c = w.cam
+    let size = 2300.0
+    let cx = std.f32.floor(c.pos.x / size).to_i32()
+    let cz = std.f32.floor(c.pos.z / size).to_i32()
+    let fog = haze()
+    for a in 0..7 {
+        for b in 0..7 {
+            let ix = cx + a.to_i32() - 3
+            let iz = cz + b.to_i32() - 3
+            let h = hash2(ix * 3 + 7, iz * 5 + 1)
+            if h < 0.45 { continue }
+            let mx = (ix.to_f32() + hash2(ix, iz + 900)) * size
+            let mz = (iz.to_f32() + hash2(ix + 900, iz)) * size
+            let my = 1950.0 + h * 1500.0
+            for n in 0..5 {
+                let q = n.to_i32() * 17
+                let r = 150.0 + hash2(ix + q, iz + 300) * 210.0
+                let p = v3(
+                    mx + (hash2(ix + q, iz + 400) - 0.5) * 760.0
+                    my + (hash2(ix + q, iz + 500) - 0.5) * 90.0
+                    mz + (hash2(ix + q, iz + 600) - 0.5) * 760.0
+                )
+                let v = to_view(c, p)
+                let dist = v.len()
+                if v.z < 60.0 || dist > 7600.0 { continue }
+                let s = project(c, v)
+                let rad = r * c.fl / v.z
+                let near = ramp(r * 0.5, r * 2.6, dist)
+                let mist = clampf(dist / 8000.0, 0.0, 0.85)
+                let strength = near * 0.62 * (1.0 - ramp(5600.0, 7600.0, dist))
+                if strength < 0.02 { continue }
+                // Shaded underside first, then the sunlit top.
+                soft(mut fb, zb, ww, hh, v3(s.x, s.y + rad * 0.12, s.z), rad, pack3(v3(196.0, 178.0, 190.0).mix(fog, mist)), strength * 0.7)
+                soft(mut fb, zb, ww, hh, v3(s.x + rad * 0.1, s.y - rad * 0.16, s.z), rad * 0.8, pack3(v3(255.0, 247.0, 236.0).mix(fog, mist * 0.8)), strength)
+            }
+        }
+    }
+}
+
+fn paint_parts(w: World, mut fb: [u32], zb: [f32], ww: i32, hh: i32) {
+    let c = w.cam
+    for i in 0..PARTS {
+        let p = w.parts[i]
+        if p.life <= 0.0 { continue }
+        let v = to_view(c, p.pos)
+        if v.z < 3.0 || v.z > 6000.0 { continue }
+        let s = project(c, v)
+        let age = 1.0 - p.life / p.full
+        let grow = if p.kind == 2 { 1.0 } else { 1.0 + age * 2.2 }
+        let rad = maxf(p.size * grow * c.fl / v.z, 0.8)
+        if rad > 400.0 { continue }
+        let left = 1.0 - age
+        let col: V3 = if p.kind == 0 { v3(92.0, 84.0, 98.0).mix(v3(206.0, 190.0, 188.0), age) } else {
+            if p.kind == 1 { v3(255.0, 236.0, 170.0).mix(v3(240.0, 92.0, 44.0), age) } else {
+                if p.kind == 2 { v3(255.0, 224.0, 150.0) } else { v3(255.0, 252.0, 248.0) }
+            }
+        }
+        let strength = (if p.kind == 0 { 0.55 * left } else { if p.kind == 3 { 0.42 * left } else { minf(1.0, left * 1.6) } }) * ramp(3.0, 26.0, v.z)
+        soft(mut fb, zb, ww, hh, s, rad, pack3(col), strength)
+    }
+    for i in 0..FLARES {
+        let f = w.flares[i]
+        if f.life <= 0.0 { continue }
+        let v = to_view(c, f.pos)
+        if v.z < 2.0 { continue }
+        let s = project(c, v)
+        let r = maxf(2.2 * c.fl / v.z, 1.5)
+        soft(mut fb, zb, ww, hh, s, r * 3.2, 0xff6ad0ff, 0.4)
+        soft(mut fb, zb, ww, hh, s, r, 0xfff4ffff, 1.0)
+    }
+}
+
+// ---- Lines ----
+
+/// A smooth line on the finished picture.
+fn line(mut fb: [u32], ww: i32, hh: i32, ax: f32, ay: f32, bx: f32, by: f32, thick: f32, col: u32, strength: f32) {
+    let pad = thick + 1.0
+    let x0 = maxf(minf(ax, bx) - pad, 0.0).to_i32()
+    let x1 = minf(maxf(ax, bx) + pad + 1.0, ww.to_f32()).to_i32()
+    let y0 = maxf(minf(ay, by) - pad, 0.0).to_i32()
+    let y1 = minf(maxf(ay, by) + pad + 1.0, hh.to_f32()).to_i32()
+    if x1 <= x0 || y1 <= y0 { return }
+    let dx = bx - ax
+    let dy = by - ay
+    let n = maxf(dx * dx + dy * dy, 0.0001)
+    for y in y0..y1 {
+        let py = y.to_f32() + 0.5 - ay
+        let row = (y * ww).to_u64()
+        for x in x0..x1 {
+            let px = x.to_f32() + 0.5 - ax
+            let t = clampf((px * dx + py * dy) / n, 0.0, 1.0)
+            let ex = px - dx * t
+            let ey = py - dy * t
+            let d = std.f32.sqrt(ex * ex + ey * ey)
+            let a = clampf(thick * 0.5 + 0.5 - d, 0.0, 1.0) * strength
+            if a > 0.0 {
+                let i = row + x.to_u64()
+                fb[i] = blend(fb[i], col, (a * 256.0).to_u32())
+            }
+        }
+    }
+}
+
+fn ring(mut fb: [u32], ww: i32, hh: i32, cx: f32, cy: f32, radius: f32, thick: f32, col: u32, strength: f32) {
+    let pad = radius + thick + 1.0
+    let x0 = maxf(cx - pad, 0.0).to_i32()
+    let x1 = minf(cx + pad + 1.0, ww.to_f32()).to_i32()
+    let y0 = maxf(cy - pad, 0.0).to_i32()
+    let y1 = minf(cy + pad + 1.0, hh.to_f32()).to_i32()
+    if x1 <= x0 || y1 <= y0 { return }
+    for y in y0..y1 {
+        let py = y.to_f32() + 0.5 - cy
+        let row = (y * ww).to_u64()
+        for x in x0..x1 {
+            let px = x.to_f32() + 0.5 - cx
+            let d = absf(std.f32.sqrt(px * px + py * py) - radius)
+            let a = clampf(thick * 0.5 + 0.5 - d, 0.0, 1.0) * strength
+            if a > 0.0 {
+                let i = row + x.to_u64()
+                fb[i] = blend(fb[i], col, (a * 256.0).to_u32())
+            }
+        }
+    }
+}
+
+fn paint_shots(w: World, mut fb: [u32], ww: i32, hh: i32, unit: f32) {
+    let c = w.cam
+    for i in 0..SHOTS {
+        let s = w.shots[i]
+        if s.life <= 0.0 { continue }
+        let a = to_view(c, s.pos)
+        let b: V3 = to_view(c, s.pos.sub(s.vel.mul(0.012)))
+        if a.z < 4.0 { continue }
+        if b.z < 4.0 { b = b.mix(a, (4.0 - b.z) / maxf(a.z - b.z, 0.01)) }
+        let p = project(c, a)
+        let q = project(c, b)
+        let thick = clampf(0.5 * c.fl / a.z, 1.1 * unit, 4.0 * unit)
+        let mine = s.owner == 0
+        line(mut fb, ww, hh, p.x, p.y, q.x, q.y, thick * 2.2, if mine { 0xff66c8ff } else { 0xff5a4cff }, 0.35)
+        line(mut fb, ww, hh, p.x, p.y, q.x, q.y, thick, if mine { 0xffe0fbff } else { 0xffd6dcff }, 0.95)
+    }
+}
+
+/// Draw one whole frame.
+pub fn paint(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, unit: f32) {
+    let wide = ww.to_f32()
+    let tall = hh.to_f32()
+    w.cam.fl = maxf(wide * 0.70, tall * 0.62)
+    let keep = w.cam
+    let rock = w.shake * unit * 7.0
+    w.cam.cx = wide * 0.5 + w.spread() * rock
+    w.cam.cy = tall * 0.5 + w.spread() * rock
+    w.cam_back = clampf(w.cam.fl / (wide * 0.70), 1.0, 1.75)
+    let n = (ww * hh).to_u64()
+    for i in 0..n { zb[i] = 0.0 }
+    // Land first, so no time goes on sky and sea that it hides.
+    paint_land(mut w, mut fb, mut zb, ww, hh)
+    paint_sky(mut w, mut fb, zb, ww, hh)
+    paint_clouds(w, mut fb, zb, ww, hh)
+    let c = w.cam
+    for i in 1..JETS {
+        if w.jets[i].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[i], 1, w.time) }
+    }
+    for i in 0..MISSILES {
+        if w.missiles[i].life > 0.0 { paint_missile(c, mut fb, mut zb, ww, hh, w.missiles[i]) }
+    }
+    if w.jets[0].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[0], 0, w.time) }
+    paint_parts(w, mut fb, zb, ww, hh)
+    paint_shots(w, mut fb, ww, hh, unit)
+    if w.mode == 1 { paint_sight(w, mut fb, ww, hh, unit) }
+    w.cam = keep
+}

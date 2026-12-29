@@ -1,0 +1,1 @@
+{ "name": "coral-wing-tests", "private": true, "type": "module", "scripts": { "test": "node page_test.mjs" }, "devDependencies": { "jsdom": "31.3.0" } }
