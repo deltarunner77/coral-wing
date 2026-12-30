@@ -1,5 +1,5 @@
 # Puts the built page online with GitHub Pages. Until Pages is switched on (Settings > Pages > Source:
-# GitHub Actions), it checks, finds it off, and stops without an error.
+# GitHub Actions), it gathers the page, finds Pages off, and stops without an error.
 name: Play page
 
 on:
@@ -17,11 +17,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
+  gather:
     runs-on: ubuntu-latest
     outputs:
       live: ${{ steps.pages.outputs.live }}
     steps:
+      # Version 7 can read this repo's SHA-256 format. Older ones can't.
+      - uses: actions/checkout@v7
+      - name: Gather the page
+        run: mkdir site && cp index.html preview.jpg LICENSE THIRD-PARTY-NOTICES.md site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
       - name: Is GitHub Pages on?
         id: pages
         env:
@@ -35,19 +42,12 @@ jobs:
           fi
 
   deploy:
-    needs: check
-    if: needs.check.outputs.live == 'yes'
+    needs: gather
+    if: needs.gather.outputs.live == 'yes'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # Version 7 can read this repo's SHA-256 format. Older ones can't.
-      - uses: actions/checkout@v7
-      - name: Gather the page
-        run: mkdir site && cp index.html preview.jpg LICENSE THIRD-PARTY-NOTICES.md site/
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v5
