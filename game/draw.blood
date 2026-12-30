@@ -351,14 +351,17 @@ fn paint_parts(w: World, mut fb: [u32], zb: [f32], ww: i32, hh: i32) {
         let strength = (if p.kind == 0 { 0.55 * left } else { if p.kind == 3 { 0.42 * left } else { minf(1.0, left * 1.6) } }) * ramp(3.0, 26.0, v.z)
         soft(mut fb, zb, ww, hh, s, rad, pack3(col), strength)
     }
+    // How far away the player's own jet is. A flare closer than that is drawn small, so it cannot hide the jet.
+    let mine = maxf(w.jets[0].pos.sub(c.pos).len(), 5.0)
     for i in 0..FLARES {
         let f = w.flares[i]
         if f.life <= 0.0 { continue }
         let v = to_view(c, f.pos)
         if v.z < 2.0 { continue }
         let s = project(c, v)
-        let r = maxf(2.2 * c.fl / v.z, 1.5)
-        soft(mut fb, zb, ww, hh, s, r * 3.2, 0xff6ad0ff, 0.4)
+        let near = ramp(mine * 1.05, mine * 2.2, v.z)
+        let r = maxf((0.9 * maxf(mine / 26.0, 1.0) * (1.0 - near) + 2.2 * near) * c.fl / maxf(v.z, mine * 0.7), 1.5)
+        soft(mut fb, zb, ww, hh, s, r * 3.2, 0xff6ad0ff, 0.28 + 0.12 * near)
         soft(mut fb, zb, ww, hh, s, r, 0xfff4ffff, 1.0)
     }
 }

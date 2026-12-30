@@ -31,6 +31,8 @@ pub struct Jet {
     /// Which aircraft this is, and how long this enemy has tracked the player for a missile.
     kind: i32
     tracked: f32
+    /// Seconds this enemy has been the only one left, and how worn out it is from hard turning, 0 to 1.
+    alone: f32, tired: f32
 }
 
 @repr(C) @derive(Copy)

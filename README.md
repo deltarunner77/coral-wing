@@ -25,6 +25,7 @@ cd tests && npm install && npm test   # the page, with simulated keys and touche
 node tests/warn_test.mjs         # how long before enemy guns fire the warning starts
 node tests/lock_test.mjs         # that auto lock picks the nearest enemy ahead and does not flicker
 node tests/fleet_test.mjs       # a stand-in pilot flies 8 games in each aircraft
+node tests/last_test.mjs        # how long the last enemy of a wave lasts
 node tests/bot.mjs               # a stand-in pilot flies 6 games
 ```
 
@@ -47,6 +48,10 @@ On a phone, drag on the left to steer and use the buttons on the right.
 - **Red box or red arrow:** the enemy you are locked to, on screen or off it, with its altitude, how far above or below you it is, and its distance. The lock goes to the nearest enemy ahead by itself.
 - **Double amber arrow and a low double beep:** an enemy has its gun on you. It starts at least 0.65 seconds before the first round.
 - **Red rings and a fast high beep:** a missile is coming.
+
+## The last enemy of a wave
+
+Alone, an enemy no longer drifts off. It keeps to your height, turns back hard from far away, and still shoots. Hard turning and being chased wear it out, so it slows and dodges less. After 18 seconds alone it is short of fuel and only weaves gently. The numbers are at the top of the enemy pilot in `game/game.blood`.
 
 ## The physics
 

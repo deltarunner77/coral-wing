@@ -12,6 +12,7 @@ fn blank_jet() -> Jet {
         alpha: 0.0, beta: 0.0, g: 1.0, speed: 0.0, mach: 0.0, stall: 0.0, alive: 0
         gun_wait: 0.0, missile_wait: 0.0, think: 0.0, jink: 0.0, burst: 0.0, skill: 0.5
         smoke: 0.0, drop: 0.0, aimed: 0.0, kind: BANDIT, tracked: 0.0
+        alone: 0.0, tired: 0.0
     }
 }
 
@@ -184,8 +185,10 @@ fn drop_flares(mut w: World, who: u64) {
         let i = w.flares_n % FLARES
         w.flares_n += 1
         let side = if k % 2 == 0 { 1.0 } else { -1.0 }
-        let v = j.vel.mul(0.75).add(j.r.mul(side * (22.0 + w.rand() * 14.0))).sub(j.u.mul(16.0 + w.rand() * 14.0))
-        w.flares[i] = Flare { pos: j.pos.sub(j.f.mul(6.0)), vel: v, life: 3.2 }
+        // They leave outwards from under the wings, so they burn beside the jet and not in front of it.
+        let v = j.vel.mul(0.93).add(j.r.mul(side * (15.0 + w.rand() * 13.0))).sub(j.u.mul(8.0 + w.rand() * 14.0))
+        let from = j.pos.sub(j.f.mul(3.0)).add(j.r.mul(side * (frame_of(j.kind).tip * 0.6 + 1.0))).sub(j.u.mul(1.5))
+        w.flares[i] = Flare { pos: from, vel: v, life: 3.2 }
         // A heat seeker often prefers the flare, more so the further away it still is.
         for m in 0..MISSILES {
             let s = w.missiles[m]
@@ -358,6 +361,37 @@ pub fn must_pull_up(j: Jet) -> bool {
     (sink > -5.0 && room < loss + 45.0) || room < 25.0
 }
 
+/// True when a single enemy is left in the air.
+fn only_one(w: World) -> bool {
+    let n: i32 = 0
+    for i in 1..JETS { n += w.jets[i].alive }
+    n == 1
+}
+
+// How the last enemy of a wave behaves, so that it stays a fight and does not turn into a long chase.
+/// Seconds of hard turning or being chased that wear it out, and seconds of flying at you that rest it.
+const TIRES: f32 = 5.0
+const RESTS: f32 = 15.0
+/// What it has lost once worn out: a share of its turn, metres a second, a share of its dodging, and how
+/// much more often it loses sight of you.
+const TIRED: f32 = 0.4
+const SLOWS: f32 = 80.0
+const CALMS: f32 = 0.6
+const SLIPS: f32 = 0.5
+/// It no longer flies off on its own from further away than STAYS, and turns back hard past BACK.
+const STAYS: f32 = 1200.0
+const BACK: f32 = 1800.0
+const HARD: f32 = 0.9
+/// How closely it keeps to your height.
+const LEVEL: f32 = 0.0004
+/// After SPENT seconds alone it is short of fuel and stops dodging, while closer than CLOSE, or WIDE for
+/// an aircraft as slow to turn as the B-2.
+const SPENT: f32 = 18.0
+const CLOSE: f32 = 1500.0
+const WIDE: f32 = 3500.0
+/// How hard it weaves by then.
+const CURVE: f32 = 0.15
+
 /// One enemy pilot decides what to do.
 fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
     let e = w.jets[i]
@@ -369,12 +403,18 @@ fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
     let chased = 0.0 - to.dot(t.f)
     e.think -= dt
     if e.think <= 0.0 {
-        e.think = 1.1 + w.rand() * 1.6
+        e.think = 1.1 + w.rand() * 1.6 + e.tired * 1.5
         e.jink = w.spread()
     }
     let lead = lead_point(e, t)
     let dir: V3 = lead.sub(e.pos).unit()
     let hard: f32 = 0.26 + e.skill * 0.52
+    // The last one of a wave does not wander off, and being chased wears it out: the longer you stay
+    // behind it, the more speed it has bled away, until it gets its nose round and catches its breath.
+    let last = w.mode == 1 && foe == 0 && only_one(w)
+    e.alone = if last { e.alone + dt } else { 0.0 }
+    e.tired = if last && nose_on < 0.3 { minf(e.tired + dt / TIRES, 1.0) } else { maxf(e.tired - dt / RESTS, 0.0) }
+    hard *= 1.0 - TIRED * e.tired
     let thr: f32 = 0.95
     if nose_on < 0.6 {
         // Too far round to aim yet: turn hard near the horizon instead of drawing slow loops.
@@ -384,21 +424,32 @@ fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
         }
         dir = v3(dir.x, dir.y * 0.3 + 0.04, dir.z).unit()
         if e.speed > 205.0 { thr = 0.35 }
+        // Far apart and pointing away: come round hard for another go rather than drift off.
+        if last && dist > BACK && frame_of(t.kind).most_g > 5.0 { hard = maxf(hard, HARD) }
     } else {
         if dist < 1000.0 && e.speed > 225.0 { thr = 0.4 }
     }
     // A green pilot loses sight of you now and then and just flies on, which is your chance.
     // It happens far more with an aircraft that hides well.
-    if e.jink > (e.skill * 1.7 + 0.3) * frame_of(t.kind).seen - 0.3 && dist > 300.0 {
+    let lost = e.jink > (e.skill * 1.7 + 0.3) * frame_of(t.kind).seen - 0.3 - SLIPS * e.tired && dist > 300.0 - 200.0 * e.tired && dist < (if e.alone > 4.0 { STAYS } else { 9000.0 })
+    if lost {
         dir = v3(e.f.x + e.r.x * 0.3, (1400.0 - e.pos.y) * 0.0003, e.f.z + e.r.z * 0.3).unit()
         hard = 0.25
         thr = 0.6
     }
     // Someone on my tail: break across their nose.
-    if chased > 0.93 && nose_on < 0.2 && dist < 1500.0 && t.alive == 1 {
+    if !(lost && e.tired > 0.5) && chased > 0.93 && nose_on < 0.2 && dist < 1500.0 && t.alive == 1 {
         let across = e.vel.cross(v3(0.0, 1.0, 0.0)).unit()
         let side = if e.jink > 0.0 { 1.0 } else { -1.0 }
-        dir = e.f.add(across.mul(side * (0.45 + e.skill * 1.1))).add(v3(0.0, e.jink * 0.35, 0.0)).unit()
+        dir = e.f.add(across.mul(side * (0.45 + e.skill * 1.1) * (1.0 - CALMS * e.tired))).add(v3(0.0, e.jink * 0.35, 0.0)).unit()
+    }
+    // After long enough on its own it is short of fuel: it stops dodging and only weaves gently,
+    // though it still shoots if you fly across its nose. From too far off it comes back first.
+    if last && e.alone > SPENT && nose_on < 0.7 && dist < (if frame_of(t.kind).most_g > 5.0 { CLOSE } else { WIDE }) {
+        let lean = CURVE * e.jink
+        dir = v3(e.f.x + e.r.x * lean, clampf((t.pos.y - e.pos.y) * 0.0003, -0.2, 0.2), e.f.z + e.r.z * lean).unit()
+        hard = 0.35
+        thr = if e.speed > 150.0 { 0.3 } else { 0.8 }
     }
     // Slow: unload and run for speed.
     if e.speed < 115.0 {
@@ -407,11 +458,14 @@ fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
         thr = 1.0
     }
     if e.speed > 290.0 { thr = 0.45 }
+    if e.speed > 205.0 - SLOWS * e.tired { thr = minf(thr, 0.9 - 0.7 * e.tired) }
     // Too close behind the target: do not ram it.
     if dist < 160.0 && nose_on > 0.8 {
         dir = e.f.add(e.u.mul(0.5)).unit()
         thr = 0.4
     }
+    // The last one keeps to your height, so the fight does not split into one high and one low.
+    if last && nose_on < 0.6 { dir.y = clampf((t.pos.y - e.pos.y) * LEVEL, -0.3, 0.3) + 0.04 }
     if e.pos.y > 4500.0 { dir.y = minf(dir.y, -0.1) }
     if must_pull_up(e) || e.pos.y < floor_at(e.pos.x, e.pos.z) + 220.0 {
         dir = v3(e.f.x, 0.75, e.f.z).unit()
