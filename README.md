@@ -24,6 +24,7 @@ cd game && blood test            # the flight model
 cd tests && npm install && npm test   # the page, with simulated keys and touches
 node tests/warn_test.mjs         # how long before enemy guns fire the warning starts
 node tests/lock_test.mjs         # that auto lock picks the nearest enemy ahead and does not flicker
+node tests/fleet_test.mjs       # a stand-in pilot flies 8 games in each aircraft
 node tests/bot.mjs               # a stand-in pilot flies 6 games
 ```
 
@@ -32,7 +33,7 @@ node tests/bot.mjs               # a stand-in pilot flies 6 games
 | Key | Does |
 |---|---|
 | Arrows or WASD | Turn, climb, dive |
-| Space | Guns |
+| Space | Guns, or missiles in the B-2 |
 | X | Missile, once the ring turns green |
 | C | Flares |
 | Shift, Z | Afterburner, slow down |
@@ -49,4 +50,26 @@ On a phone, drag on the left to steer and use the buttons on the right.
 
 ## The physics
 
-Every jet, enemy ones too, follows the same model in `game/flight.blood`: lift grows with angle of attack until the wing stalls at about 23 to 31 degrees, turning costs speed, air thins with height, drag jumps near the speed of sound, and the controls go soft when slow. It pulls up to 9 g, rolls once in about 1.3 seconds and turns half way round in about 9. The numbers are for an invented light fighter of 9,300 kg.
+Every jet, enemy ones too, follows the same model in `game/flight.blood`: lift grows with angle of attack until the wing stalls at about 23 to 31 degrees, turning costs speed, air thins with height, drag jumps near the speed of sound, and the controls go soft when slow. 
+
+## The aircraft
+
+Each one is a row of numbers in `game/jets.blood`, a shape in `game/models.blood`, and an entry in `FLEET` in `web/page.html`. To add another, such as the F-18, add one of each.
+
+| | Roll once | Half turn, stick held right and up | Top speed at 1,500 m | Best climb | Enemies need to lock on | Missiles |
+|---|---|---|---|---|---|---|
+| F-22 | 1.3 s | 5.9 s | 390 m/s | 304 m/s | 2 s | 4 |
+| F-15 | 1.3 s | 6.9 s | 422 m/s | 326 m/s | 0.8 s | 6 |
+| F-35 | 1.3 s | 7.9 s | 380 m/s | 233 m/s | 4 s | 4 |
+| Su-57 | 1.0 s | 6.0 s | 373 m/s | 271 m/s | 1.5 s | 4 |
+| B-2 | 3.9 s | 20.1 s | 230 m/s | 40 m/s | 7 s | 8, no gun |
+| Enemy fighter (invented) | 1.3 s | 7.0 s | 406 m/s | 293 m/s | | |
+
+`blood test` prints these. Wing area, weight and thrust start from public figures: aerospaceweb.org for the F-22, F-15 and B-2, the maker's March 2021 fact sheet for the F-35, aerocorner.com and globalsecurity.org for the Su-57, and northropgrumman.com for the B-2.
+
+Where the game departs from them:
+
+- Every thrust is raised by 15 percent.
+- Roll rates, stall angles and the seconds an enemy needs to lock on are chosen for play. Nobody publishes them.
+- The B-2 pulls 3.2 g where the real one is limited to about 2, flies at 110 t, and fires missiles at other aircraft, which the real one does not carry.
+- The F-15 is the best climber here, though some published climb figures for the Su-57 are higher.

@@ -1,0 +1,106 @@
+/// The aircraft. Each one is a row of numbers here and a shape in models.blood, so adding another
+/// means one more row, one more shape, and one more button on the page.
+///
+/// Wing area, weight and thrust are the public figures for the real aircraft. Weights are for a jet
+/// part way through its fuel. Every thrust is raised by the same 15 percent, and the numbers nobody
+/// publishes (how fast it rolls, how late the wing stalls) are set to match what is said of each.
+namespace jet
+
+pub const F22: i32 = 0
+pub const F15: i32 = 1
+pub const F35: i32 = 2
+pub const SU57: i32 = 3
+pub const B2: i32 = 4
+/// The enemies' light fighter. It is invented, and none of the jets above changes it.
+pub const BANDIT: i32 = 5
+
+@derive(Copy)
+pub struct Frame {
+    /// Kilograms, square metres, and newtons without and with the burner.
+    mass: f32, wing: f32, dry: f32, wet: f32
+    /// Lift per radian, and the angles where the wing begins to stall and has fully stalled.
+    slope: f32, stall_on: f32, stall_full: f32
+    /// The most g it can pull, and the share of it that steering help uses in a held turn.
+    most_g: f32, carry: f32
+    /// Drag: skin, the cost of lift, the sound barrier, and the Mach number where that starts.
+    skin: f32, bend: f32, wave: f32, wave_at: f32
+    /// Full roll rate in radians a second, how sharply the nose answers, and how much the engine
+    /// nozzles help steer when the air over the tail is slow.
+    roll: f32, snap: f32, vector: f32
+    /// The speed the autothrottle holds in a fight.
+    cruise: f32
+    /// How well enemies keep sight of it, 1 for a plain target, and seconds they need to lock a missile.
+    seen: f32, hide: f32
+    /// Its own missile lock: how fast, and how far off the nose (as a cosine).
+    lock: f32, cone: f32
+    missiles: i32, most_missiles: i32
+    /// Seconds to ready another missile, 0 when it only gets more between waves.
+    reload: f32
+    gun: bool
+    /// How much damage it shrugs off, how big it is to hit, wing tip distance, and camera distance.
+    tough: f32, reach: f32, tip: f32, back: f32
+}
+
+pub fn frame_of(kind: i32) -> Frame {
+    // The enemies' light fighter, and the starting point for the rest.
+    let base = Frame {
+        mass: 9300.0, wing: 28.0, dry: 70000.0, wet: 128000.0
+        slope: 4.2, stall_on: 0.40, stall_full: 0.54, most_g: 9.0, carry: 0.82
+        skin: 0.021, bend: 0.105, wave: 0.028, wave_at: 0.88
+        roll: 5.0, snap: 1.0, vector: 0.0, cruise: 195.0
+        seen: 1.0, hide: 0.0, lock: 1.1, cone: 0.94
+        missiles: 4, most_missiles: 6, reload: 0.0, gun: true
+        tough: 1.0, reach: 6.0, tip: 4.9, back: 1.0
+    }
+    match kind {
+        // 78 square metres, 310 kN. Big wing, nozzles that steer: the tightest turn.
+        0 => Frame {
+            mass: 25000.0, wing: 78.0, dry: 232000.0, wet: 356000.0
+            slope: 4.2, stall_on: 0.52, stall_full: 0.70, carry: 0.90
+            skin: 0.021, bend: 0.092, wave: 0.032
+            roll: 5.0, snap: 1.25, vector: 0.9, cruise: 178.0
+            seen: 0.85, hide: 2.0, lock: 1.4
+            reach: 7.0, tip: 6.7, back: 1.22, ..base
+        }
+        // 56.5 square metres, 212 kN, Mach 2.5: the fastest, and the most missiles.
+        1 => Frame {
+            mass: 17000.0, wing: 56.5, dry: 150000.0, wet: 244000.0
+            slope: 4.2, stall_on: 0.41, stall_full: 0.55
+            skin: 0.017, bend: 0.098, wave: 0.026, wave_at: 0.92
+            roll: 5.0, snap: 1.0, cruise: 200.0
+            seen: 1.0, hide: 0.8, lock: 1.2
+            missiles: 6, most_missiles: 8
+            reach: 7.0, tip: 6.4, back: 1.22, ..base
+        }
+        // 42.7 square metres, 178 kN: a small wing for its weight, so hard turns cost it more speed.
+        2 => Frame {
+            mass: 18400.0, wing: 42.7, dry: 128000.0, wet: 205000.0
+            slope: 4.7, stall_on: 0.50, stall_full: 0.66
+            skin: 0.023, bend: 0.100, wave: 0.036
+            roll: 5.2, snap: 1.15, vector: 0.0, cruise: 196.0
+            seen: 0.60, hide: 4.0, lock: 2.2, cone: 0.80
+            reach: 6.0, tip: 5.3, back: 1.08, ..base
+        }
+        // 78.8 square metres, 284 kN: nozzles that steer up, down and sideways, and the quickest roll.
+        3 => Frame {
+            mass: 24500.0, wing: 78.8, dry: 203000.0, wet: 327000.0
+            slope: 4.1, stall_on: 0.54, stall_full: 0.76
+            skin: 0.022, bend: 0.108, wave: 0.032
+            roll: 6.6, snap: 1.35, vector: 1.0, cruise: 188.0
+            seen: 0.90, hide: 1.5, lock: 1.2
+            reach: 7.0, tip: 7.0, back: 1.25, ..base
+        }
+        // 465 square metres, 308 kN, no burner, Mach 0.65 low down. The real one is limited to 2 g and
+        // carries no guns and no missiles for other aircraft. Here it pulls 3.2 g and has missiles.
+        4 => Frame {
+            mass: 110000.0, wing: 465.5, dry: 354000.0, wet: 354000.0
+            slope: 4.0, stall_on: 0.30, stall_full: 0.44, most_g: 3.2, carry: 0.97
+            skin: 0.0105, bend: 0.055, wave: 0.060, wave_at: 0.60
+            roll: 1.7, snap: 0.45, vector: 0.0, cruise: 195.0
+            seen: 0.22, hide: 7.0, lock: 1.7, cone: 0.45
+            missiles: 8, most_missiles: 8, reload: 5.0, gun: false
+            tough: 2.6, reach: 13.0, tip: 26.0, back: 2.6, ..base
+        }
+        _ => base
+    }
+}

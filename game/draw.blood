@@ -443,6 +443,8 @@ pub fn paint(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, unit:
     let rock = w.shake * unit * 7.0
     w.cam.cx = wide * 0.5 + w.spread() * rock
     w.cam.cy = tall * 0.5 + w.spread() * rock
+    // On the title, keep the aircraft in the part of the picture above the page's panel.
+    if w.mode == 0 && w.clear_b > w.clear_t + 40.0 { w.cam.cy = (w.clear_t + w.clear_b) * 0.5 }
     w.cam_back = clampf(w.cam.fl / (wide * 0.70), 1.0, 1.75)
     let n = (ww * hh).to_u64()
     for i in 0..n { zb[i] = 0.0 }
@@ -452,12 +454,12 @@ pub fn paint(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, unit:
     paint_clouds(w, mut fb, zb, ww, hh)
     let c = w.cam
     for i in 1..JETS {
-        if w.jets[i].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[i], 1, w.time) }
+        if w.jets[i].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[i], w.time) }
     }
     for i in 0..MISSILES {
         if w.missiles[i].life > 0.0 { paint_missile(c, mut fb, mut zb, ww, hh, w.missiles[i]) }
     }
-    if w.jets[0].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[0], 0, w.time) }
+    if w.jets[0].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[0], w.time) }
     paint_parts(w, mut fb, zb, ww, hh)
     paint_shots(w, mut fb, ww, hh, unit)
     if w.mode == 1 { paint_sight(mut w, mut fb, ww, hh, unit) }

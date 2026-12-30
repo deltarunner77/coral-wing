@@ -28,6 +28,9 @@ pub struct Jet {
     drop: f32
     /// Seconds this enemy has had its gun lined up on the player, 0 when it has not.
     aimed: f32
+    /// Which aircraft this is, and how long this enemy has tracked the player for a missile.
+    kind: i32
+    tracked: f32
 }
 
 @repr(C) @derive(Copy)
@@ -71,6 +74,8 @@ pub struct World {
     gunner: i32, gun_hold: f32
     /// Seconds a better target has waited to take the lock.
     swap: f32
+    /// The aircraft the player chose, and progress towards readying the next missile.
+    pick: i32, reload: f32
     /// The part of the picture that the page keeps clear of text and buttons: left, top, right, bottom.
     clear_l: f32, clear_t: f32, clear_r: f32, clear_b: f32
     /// Where the label of the locked enemy goes, and 0 none, 1 beside the box, 2 beside the edge arrow.

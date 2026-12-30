@@ -1,7 +1,7 @@
 // With several enemies up, is the locked one the nearest enemy ahead? Reads the jets straight from the game's memory.
 import {load} from './sim.mjs';
 const g=await load(),{e,w}=g;e.jet_reset(w,77,1);e.jet_step(w,0,0,0,.8,8,1/60);
-const F=()=>new Float32Array(e.memory.buffer,w,e.jet_size()>>2),I=()=>new Int32Array(e.memory.buffer,w,e.jet_size()>>2),N=36;
+const F=()=>new Float32Array(e.memory.buffer,w,e.jet_size()>>2),I=()=>new Int32Array(e.memory.buffer,w,e.jet_size()>>2),N=38;
 let v=g.read(),at=-1;for(let i=0,f=F();i<f.length-26;i++)if(f[i+1]===v[6]&&f[i+23]===v[5]&&v[6]>100){at=i;break}
 if(at<0)throw Error('jets not found');
 let worst=0,good=0,all=0,box=0,edge=0,none=0,ch=0,quick=0,last=0,tg=-1;

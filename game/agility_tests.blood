@@ -2,8 +2,15 @@ namespace jet
 
 fn swing(a: V3, b: V3) -> f32 { std.f32.acos(clampf(a.dot(b), -1.0, 1.0)) }
 
-fn roll_time(speed: f32) -> f32 {
-    let j = test_jet(speed, 2500.0)
+fn new_jet(kind: i32, speed: f32) -> Jet {
+    let j = test_jet(speed, 1500.0)
+    j.kind = kind
+    j
+}
+
+/// Seconds for one full roll at fighting speed.
+fn roll_time(kind: i32) -> f32 {
+    let j = new_jet(kind, frame_of(kind).cruise)
     let sum: f32 = 0.0
     let t: f32 = 0.0
     while sum < std.f32.TAU && t < 20.0 {
@@ -14,43 +21,67 @@ fn roll_time(speed: f32) -> f32 {
     t
 }
 
-/// Seconds to turn the flight path half way round. help: stick held right. Otherwise bank 80 degrees and pull.
-fn turn_time(speed: f32, help: bool, pull: f32, thr: f32) -> (f32, f32, f32) {
-    let j = test_jet(speed, 2500.0)
-    j.throttle = thr
+/// Seconds to turn half way round with the stick held right (and up by pull), and the speed left after.
+fn turn_time(kind: i32, pull: f32) -> (f32, f32) {
+    let j = new_jet(kind, frame_of(kind).cruise)
     let sum: f32 = 0.0
     let t: f32 = 0.0
-    let most: f32 = 0.0
     while sum < std.f32.PI && t < 60.0 {
         let was = v3(j.vel.x, 0.0, j.vel.z).unit()
-        let a = if help { assist(j, 1.0, pull) } else {
-            Ask { pitch: if bank_of(j) > 0.9 { pull } else { 0.0 }, roll: clampf((1.40 - bank_of(j)) * 2.5 - j.p * 0.3, -1.0, 1.0), rudder: 0.0 }
-        }
-        if help { j.throttle += (hold_speed(j, 0.0) - j.throttle) * 4.0 / 120.0 }
+        let a = assist(j, 1.0, pull)
+        j.throttle += (hold_speed(j, 0.0) - j.throttle) * 4.0 / 120.0
         fly(mut j, a.pitch, a.roll, 0.0, 0.0, 1.0 / 120.0)
         sum += swing(was, v3(j.vel.x, 0.0, j.vel.z).unit())
-        most = maxf(most, j.g)
         t += 1.0 / 120.0
     }
-    (t, j.speed, j.pos.y - 2500.0)
+    (t, j.speed)
 }
 
-test "print roll and turn times" {
-    let _ = dbg(roll_time(205.0))
-    let a = turn_time(205.0, true, 0.0, 0.8)
-    let _ = dbg(a.0)
-    let _ = dbg(a.1)
-    let _ = dbg(a.2)
-    let b = turn_time(205.0, true, 1.0, 0.8)
-    let _ = dbg(b.0)
-    let _ = dbg(b.1)
-    let _ = dbg(b.2)
-    let c = turn_time(235.0, false, 1.0, 1.0)
-    let _ = dbg(c.0)
-    let _ = dbg(c.1)
-    let _ = dbg(c.2)
-    let d = turn_time(180.0, false, 1.0, 1.0)
-    let _ = dbg(d.0)
-    let _ = dbg(d.1)
-    let _ = dbg(d.2)
+/// Top speed in level flight low down, and the best climb rate its spare thrust allows on the way there.
+fn fast(kind: i32) -> (f32, f32) {
+    let j = new_jet(kind, 140.0)
+    j.throttle = 1.0
+    let best: f32 = 0.0
+    for i in 0..14400 {
+        let was = j.speed
+        let a = assist(j, 0.0, clampf((1500.0 - j.pos.y) * 0.002 - j.vel.y * 0.02, -0.3, 0.3))
+        let sink = j.vel.y
+        fly(mut j, a.pitch, a.roll, 0.0, 0.0, 1.0 / 120.0)
+        let rate = (j.speed - was) * 120.0 * j.speed / GRAVITY + sink
+        if i > 240 && absf(sink) < 6.0 { best = maxf(best, rate) }
+    }
+    (j.speed, best)
+}
+
+/// The best angle the nose can be pulled to in one and a half seconds when slow.
+fn slow_nose(kind: i32) -> f32 {
+    let j = new_jet(kind, 105.0)
+    j.throttle = 1.0
+    for _i in 0..180 { fly(mut j, 1.0, 0.0, 0.0, 0.0, 1.0 / 120.0) }
+    std.f32.asin(clampf(j.f.y, -1.0, 1.0)) * 57.29578
+}
+
+test "print each aircraft's roll, turn, speed and climb" {
+    for k in 0..6 {
+        let kind = k.to_i32()
+        let a = turn_time(kind, 0.0)
+        let b = turn_time(kind, 1.0)
+        let c = fast(kind)
+        let _ = dbg("kind $k roll ${roll_time(kind)} turn ${a.0} at ${a.1} hard ${b.0} at ${b.1} top ${c.0} climb ${c.1} nose ${slow_nose(kind)}")
+    }
+}
+
+test "each aircraft is best at what the page says" {
+    assert turn_time(F22, 0.0).0 < turn_time(F15, 0.0).0
+    assert turn_time(F22, 0.0).0 < turn_time(F35, 0.0).0
+    assert turn_time(F22, 0.0).0 < turn_time(SU57, 0.0).0
+    for k in 0..5 {
+        let kind = k.to_i32()
+        if kind != F15 {
+            assert fast(F15).0 > fast(kind).0
+            assert fast(F15).1 > fast(kind).1
+        }
+        if kind != SU57 { assert roll_time(SU57) < roll_time(kind) }
+        if kind != B2 { assert turn_time(kind, 1.0).0 < 8.0 }
+    }
 }

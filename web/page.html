@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Coral Wing dogfight</title>
-<meta name="claude:search" content="A 3D jet dogfight game that runs in the browser. You fly a white and coral jet over low-poly islands at sunset, line up guns and missiles on enemy jets, and survive waves that get harder. Lift, drag, stalls and g-forces follow a real flight model. Plays with a keyboard or by touch. Also known as: flight simulator, fighter jet game, air combat shooter.">
+<meta name="claude:search" content="A 3D jet dogfight game that runs in the browser. Pick an F-22, F-15, F-35, Su-57 or B-2, each with its own handling, and fly it over low-poly islands at sunset, line up guns and missiles on enemy jets, and survive waves that get harder. Lift, drag, stalls and g-forces follow a real flight model. Plays with a keyboard or by touch. Also known as: flight simulator, fighter jet game, air combat shooter.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -64,7 +64,7 @@ body.touch #say{top:25%}
 
 .panel{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:auto;background:linear-gradient(#0c354600 24%,#0c3546d9 58%,#08222ff5);padding:24px max(5vw,18px) clamp(20px,5vh,54px);touch-action:auto}
 .panel>div{width:100%;max-width:980px;margin:0 auto}
-h1{font-size:clamp(46px,9vw,84px);line-height:.95;margin:0 0 8px;text-shadow:0 2px 18px #06202d99}
+h1{font-size:clamp(42px,7vw,72px);line-height:.95;margin:0 0 10px;text-shadow:0 2px 18px #06202d99}
 h2{font-size:clamp(38px,7vw,60px);line-height:1;margin:0 0 6px}
 .panel p{margin:0 0 16px;max-width:58ch;font-size:17px}
 .go{background:var(--coral);border-radius:30px;padding:0 34px;min-height:58px;font:700 25px "Barlow Condensed","Arial Narrow",sans-serif}
@@ -75,6 +75,18 @@ h2{font-size:clamp(38px,7vw,60px);line-height:1;margin:0 0 6px}
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px 22px;margin:20px 0 0;font-size:15px}
 dl div{border-top:2px solid #fff6ec40;padding-top:7px}
 dt{font-weight:600}dd{margin:0;color:#dbe9ea}
+#fleet{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-width:640px}
+#fleet button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding:8px 2px 7px;min-height:84px;border:2px solid #fff6ec40;border-radius:10px;background:#08222f99;font:700 19px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+#fleet svg{width:100%;height:44px;fill:#fff6ecb0}
+#fleet button[aria-checked=true]{background:#fff6ec;color:var(--deeper);border-color:#fff6ec}
+#fleet button[aria-checked=true] svg{fill:var(--coral)}
+#spec{max-width:640px;margin:12px 0 16px}
+h3{font:700 27px/1 "Barlow Condensed","Arial Narrow",sans-serif;margin:0 0 4px}
+#spec p{margin:0 0 10px;font-size:16px;line-height:1.35;min-height:2.7em}
+#bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;font-size:14px;line-height:1.2}
+#bars i{display:block;height:7px;border-radius:4px;background:#fff6ec30;margin-top:3px;overflow:hidden}
+#bars i b{display:block;height:100%;background:var(--mint)}
+#title .row{margin-bottom:12px}#title #intro{margin:0;font-size:15px}
 .stats{display:flex;flex-wrap:wrap;gap:8px 34px;margin:6px 0 20px}
 .stats b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}
 @media(max-height:520px){.panel{justify-content:flex-start;background:#0c3546e0}#score{font-size:32px}#say{top:12%}body.touch #dials{top:98px}dl{margin-top:12px}}
@@ -102,19 +114,21 @@ dt{font-weight:600}dd{margin:0;color:#dbe9ea}
 <div id="touch" hidden>
   <div id="pad"><div id="base"></div><div id="knob"></div></div>
   <div id="keys">
-    <button id="tfire">Fire</button><button id="tmis">Missile<b id="nmis">4</b></button><button id="tfla">Flares<b id="nfla">4</b></button><button id="tspd">Cruise</button>
+    <button id="tfire"><span id="lfire">Fire</span><b id="nfire" hidden>8</b></button><button id="tmis">Missile<b id="nmis">4</b></button><button id="tfla">Flares<b id="nfla">4</b></button><button id="tspd">Cruise</button>
   </div>
 </div>
 <div id="top" hidden><button id="bpause">Pause</button><button class="bmute">Sound on</button></div>
 
 <section class="panel" id="title"><div>
   <h1>Coral Wing</h1>
-  <p id="intro">Put the white cross on the red circle and fire. Pull too hard when you are slow and the wing stalls, just as a real one would.</p>
+  <div id="fleet" role="radiogroup" aria-label="Choose your aircraft"></div>
+  <div id="spec"><h3 id="jname"></h3><p id="jline"></p><div id="bars"></div></div>
   <div class="row"><button class="go" id="bgo" disabled>Loading</button><button class="opt bassist"></button><button class="opt binv"></button><button class="opt bmute">Sound on</button></div>
+  <p id="intro">Put the white cross on the red circle and fire. Pull too hard when you are slow and the wing stalls, just as a real one would.</p>
   <dl id="kbd">
     <div><dt>Arrow keys or WASD</dt><dd>Turn, climb and dive</dd></div>
-    <div><dt>Space</dt><dd>Guns</dd></div>
-    <div><dt>X</dt><dd>Missile, once the ring turns green</dd></div>
+    <div><dt>Space</dt><dd id="kfire">Guns</dd></div>
+    <div id="kmis"><dt>X</dt><dd>Missile, once the ring turns green</dd></div>
     <div><dt>C</dt><dd>Flares, to fool a missile</dd></div>
     <div><dt>Shift and Z</dt><dd>Afterburner and slow down</dd></div>
     <div><dt>P and M</dt><dd>Pause and sound</dd></div>
@@ -124,12 +138,12 @@ dt{font-weight:600}dd{margin:0;color:#dbe9ea}
 <section class="panel" id="over" hidden><div>
   <h2 id="ohead">Shot down</h2>
   <div class="stats"><div><b id="oscore">0</b>points</div><div><b id="obest">0</b>best on this device</div><div><b id="owave">1</b>wave reached</div><div><b id="okills">0</b>jets down</div></div>
-  <div class="row"><button class="go" id="bagain">Fly again</button><button class="opt bassist"></button><button class="opt binv"></button></div>
+  <div class="row"><button class="go" id="bagain">Fly again</button><button class="opt bfleet">Change aircraft</button><button class="opt bassist"></button><button class="opt binv"></button></div>
 </div></section>
 
 <section class="panel" id="pause" hidden><div>
   <h2>Paused</h2>
-  <div class="row"><button class="go" id="bback">Keep flying</button><button class="opt" id="brestart">Start over</button><button class="opt bassist"></button><button class="opt binv"></button><button class="opt bmute">Sound on</button></div>
+  <div class="row"><button class="go" id="bback">Keep flying</button><button class="opt" id="brestart">Start over</button><button class="opt bfleet">Change aircraft</button><button class="opt bassist"></button><button class="opt binv"></button><button class="opt bmute">Sound on</button></div>
 </div></section>
 
 <script id="blood" type="application/octet-stream">__WASM__</script>
@@ -144,6 +158,17 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view=$('view'), ctx=view.getContext('2d',{alpha:false});
 let E,W,OUT,FB=0,ZB=0,PX=0,w=0,h=0,unit=1,img=null,buf=null;
 let phase='title', last=0, budget=420000, slow=0, frames=0, R=new Float32Array(56), P=null;
+// ---- The aircraft. The bars are measured in the game: turn and climb rates, top speed, and the
+// seconds an enemy needs to lock a missile. To add one: a row in jets.blood, a shape in models.blood, a row here.
+const FLEET=[
+  {id:'F-22',name:'F-22 Raptor',line:'The tightest turn. Its engines help point the nose, even when it is slow.',bars:[100,93,93,29],shape:'0,9.5 .8,6.6 1.6,2.6 6.8,-3.1 6.8,-4.3 2,-5.5 4.4,-8 4.3,-8.9 1.7,-9.5 1.4,-8.3 0,-8.3'},
+  {id:'F-15',name:'F-15 Eagle',line:'The fastest, the best climber, and it carries the most missiles. It turns a little wider.',bars:[78,100,100,11],shape:'0,10.2 .7,7 1.9,4 1.9,2.2 6.5,-3 5.9,-4.9 2,-5.3 2,-6.6 4.3,-9 4.3,-10 1.9,-9.4 1.9,-8.7 .7,-8.7 .4,-7.8 0,-7.8'},
+  {id:'F-35',name:'F-35 Lightning II',line:'Enemies are slow to lock onto it, and it locks onto them the quickest. Hard turns cost it speed.',bars:[89,90,71,57],shape:'0,8 .9,5.4 1.7,1.9 5.4,-1.5 5.4,-3 1.7,-4 3.5,-6.4 3.4,-7.4 1.1,-7.8 .8,-7.2 0,-7.2'},
+  {id:'Su-57',name:'Su-57 Felon',line:'The quickest roll, and it can swing its nose the furthest when slow.',bars:[89,89,83,21],shape:'0,10.6 .7,7.4 2.3,3.5 7,-3.4 7,-4.3 2.3,-5.6 5,-8.2 4.9,-9.1 2.2,-8.9 1.1,-8.9 .9,-7 .4,-9.8 0,-9.8'},
+  {id:'B-2',name:'B-2 Spirit',line:'Slow and wide, but enemies keep losing sight of it. No gun: hold Fire and missiles go as they lock. The real one has no such missiles.',bars:[32,54,12,100],shape:'0,10.5 26.2,-7 24.6,-8.3 19.5,-4.9 11.5,-10.2 6,-6.5 0,-10.5',box:'-27 -16 54 32'},
+];
+let jet=Math.max(0,FLEET.findIndex(f=>f.id===store.get('jet','F-22')));
+const gunless=()=>FLEET[jet].id==='B-2';
 let assist=store.get('assist','1')==='1', invert=store.get('invert','0')==='1', mute=store.get('mute','0')==='1';
 let best=+store.get('best','0')||0, flown=0;
 
@@ -156,7 +181,7 @@ async function boot(){
   const n=E.jet_size();
   W=E.blood_alloc(n,16)>>>0; OUT=E.blood_alloc(224,16)>>>0;
   new Uint8Array(E.memory.buffer,W,n).fill(0);
-  E.jet_reset(W,seed(),0);
+  E.jet_pick(W,jet);E.jet_reset(W,seed(),0);
   size(); addEventListener('resize',size);
   $('bgo').disabled=false; $('bgo').textContent='Take off';
   requestAnimationFrame(frame);
@@ -179,6 +204,7 @@ function size(){
 
 // Tell the game which part of the picture has no text or buttons over it, so arrows stay in view.
 function clearPart(){
+  if(phase==='title'){const y=$('title').firstElementChild.getBoundingClientRect().top||innerHeight*.45,k=h/(innerHeight||500);E.jet_clear(W,0,0,w,Math.max(y,120)*k);return}
   const cw=innerWidth||800,ch=innerHeight||500,touch=document.body.classList.contains('touch');
   const [l,t,r,b]=!touch?[30,Math.round(ch*.21)+62,cw-30,ch-150]:ch>cw?[26,Math.round(ch*.25)+64,cw-26,ch-246]:[26,150,cw-222,ch-82];
   E.jet_clear(W,l*w/cw,t*h/ch,r*w/cw,b*h/ch);
@@ -199,7 +225,7 @@ addEventListener('blur',()=>{down.clear();if(phase==='fly')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&phase==='fly')pause()});
 document.addEventListener('contextmenu',e=>{if(phase==='fly')e.preventDefault()});
 const touchOn=()=>{document.body.classList.add('touch');if(W)clearPart();$('kbd').hidden=true;$('touch').hidden=phase!=='fly';
-  $('intro').textContent='Drag on the left to steer. Put the white cross on the red circle and hold Fire. Pull too hard when you are slow and the wing stalls, just as a real one would.'};
+  intro()};
 addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&!document.body.classList.contains('touch'))touchOn()},true);
 
 const pad=$('pad'); let pid=null,ox=0,oy=0;
@@ -232,9 +258,10 @@ function show(p){
   phase=p; $('title').hidden=p!=='title';$('over').hidden=p!=='over';$('pause').hidden=p!=='pause';
   $('hud').hidden=p==='title'||p==='over'; $('top').hidden=p!=='fly';
   $('touch').hidden=!(p==='fly'&&document.body.classList.contains('touch')); if(!$('touch').hidden)rest();
+  if(W&&p!=='pause'&&p!=='over')clearPart();
   if(p!=='fly'){engine(0);$('red').style.opacity=0;$('dark').style.opacity=0}
 }
-function start(){sound();down.clear();sx=sy=rud=0;gear=0;$('tspd').textContent='Cruise';tb={fire:false,mis:false,fla:false};flown=0;E.jet_reset(W,seed(),1);read();P=R.slice();last=0;show('fly');document.activeElement?.blur?.()}
+function start(){sound();down.clear();sx=sy=rud=0;gear=0;$('tspd').textContent='Cruise';tb={fire:false,mis:false,fla:false};flown=0;E.jet_pick(W,jet);E.jet_reset(W,seed(),1);read();P=R.slice();last=0;show('fly');document.activeElement?.blur?.()}
 function pause(){down.clear();sx=sy=0;tb={fire:false,mis:false,fla:false};show('pause')}
 function resume(){last=0;show('fly');document.activeElement?.blur?.()}
 function finish(){
@@ -243,6 +270,21 @@ function finish(){
   $('oscore').textContent=s.toLocaleString();$('obest').textContent=best.toLocaleString();$('owave').textContent=R[2]|0;$('okills').textContent=R[3]|0;
   show('over');
 }
+function hangar(){if(!E)return;E.jet_pick(W,jet);E.jet_reset(W,seed(),0);frames=0;last=0;show('title')}
+function choose(i,save){
+  jet=i;const f=FLEET[i];if(save)store.set('jet',f.id);
+  [...$('fleet').children].forEach((b,n)=>{b.setAttribute('aria-checked',n===i);b.tabIndex=n===i?0:-1});
+  $('jname').textContent=f.name;$('jline').textContent=f.line;
+  $('bars').innerHTML=['Turning','Top speed','Climbing','Hard to lock onto'].map((t,n)=>`<div>${t}<i><b style="width:${f.bars[n]}%"></b></i></div>`).join('');
+  const g=gunless();$('lfire').textContent=g?'Missile':'Fire';$('nfire').hidden=!g;$('tmis').hidden=g;$('kmis').hidden=g;$('kfire').textContent=g?'Hold for missiles':'Guns';intro();
+  if(E&&phase==='title'){E.jet_pick(W,jet);E.jet_reset(W,seed(),0);frames=0;clearPart()}
+}
+function intro(){const t=document.body.classList.contains('touch'),a=t?'Drag on the left to steer. ':'';
+  $('intro').textContent=a+(gunless()?'Point roughly at an enemy, wait for the ring to turn green, and hold '+(t?'Missile.':'Space.'):'Put the white cross on the red circle and '+(t?'hold Fire.':'fire.'))+' Pull too hard when you are slow and the wing stalls.'}
+$('fleet').innerHTML=FLEET.map((f,i)=>{const p=f.shape.split(' ').map(q=>q.split(',').map(Number)),o=[...p.map(([x,z])=>x+','+-z),...p.slice().reverse().map(([x,z])=>-x+','+-z)].join(' ');
+  return `<button role="radio" id="jet${i}" aria-label="${f.name}"><svg viewBox="${f.box||'-8 -11 16 22'}" aria-hidden="true"><polygon points="${o}"/></svg>${f.id}</button>`}).join('');
+[...$('fleet').children].forEach((b,i)=>{b.onclick=()=>choose(i,true);b.onkeydown=e=>{const d=/Right|Down/.test(e.key)?1:/Left|Up/.test(e.key)?-1:0;if(d){e.preventDefault();const n=(i+d+FLEET.length)%FLEET.length;choose(n,true);$('jet'+n).focus()}}});
+all('.bfleet').forEach(b=>b.onclick=hangar);
 function labels(){for(const b of all('.bassist')){b.textContent=assist?'Steering help: on':'Steering help: off';b.setAttribute('aria-pressed',assist)}
   for(const b of all('.binv')){b.textContent=invert?'Up: dives':'Up: climbs'}
   for(const b of all('.bmute')){b.textContent=mute?'Sound off':'Sound on';b.setAttribute('aria-pressed',!mute)}}
@@ -285,7 +327,7 @@ function say(t,bad){const k=(bad||'')+t;if(k===sayWas)return;sayWas=k;const s=$(
 function words(dt){
   flown+=dt; const touch=document.body.classList.contains('touch');
   text('score',(R[1]|0).toLocaleString());text('wave','Wave '+(R[2]|0)+(R[18]>0?', '+(R[18]|0)+(R[18]>1?' jets':' jet')+' left':''));
-  text('dspd',''+Math.round(R[5]*1.944));text('dalt',(Math.round(R[6]*3.281/10)*10).toLocaleString());text('dg',(Math.round(R[7]*10)/10).toFixed(1));text('daoa',Math.round(R[8])+'°');text('dmis',''+(R[12]|0));text('dfla',''+(R[13]|0));text('nmis',''+(R[12]|0));text('nfla',''+(R[13]|0));
+  text('dspd',''+Math.round(R[5]*1.944));text('dalt',(Math.round(R[6]*3.281/10)*10).toLocaleString());text('dg',(Math.round(R[7]*10)/10).toFixed(1));text('daoa',Math.round(R[8])+'°');text('dmis',''+(R[12]|0));text('dfla',''+(R[13]|0));text('nmis',''+(R[12]|0));text('nfla',''+(R[13]|0));text('nfire',''+(R[12]|0));
   const hp=$('hull').firstElementChild;hp.style.width=R[4]+'%';hp.style.background=R[4]<35?'#ff7a66':'';
   $('tmis').classList.toggle('ready',R[14]>=1&&R[12]>0);
   label();
@@ -297,6 +339,12 @@ function words(dt){
   else if(R[15]>0)say('Pulling up',true);
   else if(R[10]>.45)say('Stall! Ease off and dive',true);
   else if(R[18]===0)say('Wave '+(R[2]|0)+' clear');
+  else if(gunless()){const held=down.has('Space')||down.has('KeyX')||tb.fire;
+    if(R[52]>0)say('Missile on its way');
+    else if(R[12]<1)say('Next missile in '+Math.ceil((1-R[51])*5)+' s');
+    else if(R[14]>=1)say(touch?'Locked on. Hold Missile':'Locked on. Hold Space');
+    else if(held||flown<14)say(R[14]>.02?'Locking on':'Turn toward the red '+(R[40]===2?'arrow':'box')+' to lock on');
+    else say('')}
   else if(R[2]===1&&flown<14){
     if(R[14]>=1)say(touch?'Missile ready. Tap Missile, or line up the red circle and fire':'Missile ready. Press X, or line up the red circle and fire');
     else say(touch?'Drag left thumb toward the red box':'Steer toward the red box');}
@@ -328,7 +376,7 @@ function frame(now){
 let trips=0;
 function trip(){ // The Blood program checks its own arithmetic and stops rather than carry on wrong.
   if(++trips>5)return; const was=phase; W&&new Uint8Array(E.memory.buffer,W,E.jet_size()).fill(0);
-  E.jet_reset(W,seed(),was==='fly'?1:0); read(); P=R.slice();
+  E.jet_pick(W,jet);E.jet_reset(W,seed(),was==='fly'?1:0);clearPart(); read(); P=R.slice();
 }
 function draw(){
   const t=performance.now();
@@ -342,7 +390,7 @@ function draw(){
     else if(slow<5.5&&budget<900000&&w<innerWidth*Math.min(devicePixelRatio||1,2)-1){budget*=1.2;size()}
   }
 }
-labels(); if(matchMedia('(pointer: coarse)').matches)touchOn(); show('title');
+labels(); choose(jet); if(matchMedia('(pointer: coarse)').matches)touchOn(); show('title');
 boot().catch(e=>{console.error(e);$('bgo').textContent='This browser cannot run it'});
 }
 </script>

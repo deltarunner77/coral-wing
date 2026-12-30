@@ -3,6 +3,9 @@ namespace jet
 
 @export("jet_size") pub fn jet_size() -> u32 { std.mem.size_of<World>().to_u32() }
 
+/// Choose the aircraft for the next start: 0 F-22, 1 F-15, 2 F-35, 3 Su-57, 4 B-2.
+@export("jet_pick") pub fn jet_pick(mut w: World, kind: i32) { w.pick = std.num.clamp(kind, 0, 4) }
+
 /// Start over. mode 0 is the self-flying title, mode 1 is a new game.
 @export("jet_reset") pub fn jet_reset(mut w: World, seed: u32, mode: i32) {
     if seed != 0 { w.rng = seed }
@@ -99,7 +102,13 @@ pub fn jet_read(w: World, mut out: [f32]) {
     if w.gunner >= 0 { out[46] = w.jets[w.gunner.to_u64()].pos.sub(me.pos).len() }
     out[47] = w.ev_burst.to_f32()
     out[48] = w.notice
-    for i in 49..56 { out[i] = 0.0 }
+    // The chosen aircraft: which, whether it has a gun, and how near the next missile is to ready.
+    let fr = frame_of(w.pick)
+    out[49] = w.pick.to_f32()
+    out[50] = if fr.gun { 1.0 } else { 0.0 }
+    out[51] = w.reload
+    out[52] = if on_its_way(w) { 1.0 } else { 0.0 }
+    for i in 53..56 { out[i] = 0.0 }
 }
 
 /// The page tells the game which part of the picture its text and buttons leave clear, in picture pixels.

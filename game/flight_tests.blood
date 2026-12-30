@@ -9,7 +9,7 @@ fn test_jet(speed: f32, high: f32) -> Jet {
         p: 0.0, q: 0.0, w: 0.0, throttle: 0.7, hp: 100.0
         alpha: 0.0, beta: 0.0, g: 1.0, speed: speed, mach: 0.0, stall: 0.0, alive: 1
         gun_wait: 0.0, missile_wait: 0.0, think: 0.0, jink: 0.0, burst: 0.0, skill: 0.5
-        smoke: 0.0, drop: o.x, aimed: 0.0
+        smoke: 0.0, drop: o.x, aimed: 0.0, kind: BANDIT, tracked: 0.0
     }
 }
 
@@ -27,8 +27,8 @@ test "hands off, the jet holds its height" {
 }
 
 test "lift falls away past the stall" {
-    assert lift_coef(0.38) > 1.4
-    assert lift_coef(0.60) < lift_coef(0.38) - 0.3
+    assert lift_coef(frame_of(BANDIT), 0.38) > 1.4
+    assert lift_coef(frame_of(BANDIT), 0.60) < lift_coef(frame_of(BANDIT), 0.38) - 0.3
 }
 
 test "a hard pull when slow stalls the wing, and letting go recovers it" {

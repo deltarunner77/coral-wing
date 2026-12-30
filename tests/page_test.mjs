@@ -47,6 +47,13 @@ async function run(name,W,H,dpr,touch){
  // resize mid game
  Object.defineProperty(w,'innerWidth',{value:H,configurable:true});Object.defineProperty(w,'innerHeight',{value:W,configurable:true});w.dispatchEvent(new w.Event('resize'));step(5);ok('turning the screen',shot.width>0);save('rot');
  w.dispatchEvent(new w.Event('blur'));ok('losing focus pauses',vis('pause'));
+ // every aircraft can be picked, flown and fired, and the pick is remembered
+ for(const id of ['F-15','F-35','Su-57','B-2']){$('pause').querySelector('.bfleet').click();ok(id+': back on the title',vis('title')&&!vis('pause'));
+  const b=[...$('fleet').children].find(x=>x.textContent===id);b.click();step(30);save(id);ok(id+': picked and shown, '+$('jname').textContent,b.getAttribute('aria-checked')==='true'&&w.localStorage.getItem('coralwing-jet')===id&&d.querySelectorAll('[aria-checked=true]').length===1);
+  $('bgo').click();step(30);const n0=+$('dmis').textContent,s0=$('score').textContent;
+  touch?ptr($('tfire'),'pointerdown',0,0,9):key('keydown','Space');const heard=new Set();step(400,()=>heard.add($('say').textContent));touch?ptr($('tfire'),'pointerup',0,0,9):key('keyup','Space');save(id+'-fly');
+  ok(id+': Fire does something, missiles '+n0+' to '+$('dmis').textContent+', score '+s0+' to '+$('score').textContent+', says '+[...heard].filter(Boolean).join(' | '),id==='B-2'?$('lfire').textContent==='Missile'&&$('tmis').hidden&&($('score').textContent!==s0||+$('dmis').textContent<n0):!$('tmis').hidden&&$('lfire').textContent==='Fire');
+  if(vis('hud')&&!vis('pause'))w.dispatchEvent(new w.Event('blur'));if(vis('over'))$('bagain').click(),step(3),w.dispatchEvent(new w.Event('blur'))}
  ok('script errors: '+(errs.filter(e=>!/stylesheet|Not implemented/.test(e)).join(' ; ')||'none'),!errs.filter(e=>!/stylesheet|Not implemented/.test(e)).length);
  console.log(name,'picture',shot.width+'x'+shot.height,'frames',puts);dom.window.close();
 }
