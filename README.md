@@ -2,6 +2,10 @@
 
 A 3D jet dogfight for the browser, written in [Blood](https://github.com/anomalyco/blood) 0.0.26 and compiled to WebAssembly.
 
+To play, download `coral-wing.html` and open it in a browser. It is one file and needs no server. (Opening it here on GitHub shows its code, so use the download button there.)
+
+To get the whole repo, use GitHub's **Download ZIP**, or clone it with Git 2.42 or newer. It uses Git's SHA-256 format, which older Git and some Git apps can't read.
+
 ## What is in Blood and what is not
 
 - `game/`: the whole game, in Blood. The flight model, enemy pilots, guns, missiles, flares, waves, score, islands, and a software renderer that works out every pixel of the 3D picture.
@@ -9,19 +13,28 @@ A 3D jet dogfight for the browser, written in [Blood](https://github.com/anomaly
 
 ## Build
 
-You need Blood 0.0.26, Clang 16 or newer with `wasm-ld`, and Python 3.
+You need Blood 0.0.26, Clang 16 or newer with `wasm-ld`, and Python 3. Blood's own page lists the systems it runs on. This installs the version the game was built with:
+
+```sh
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+Then build:
 
 ```sh
 sh build.sh
 ```
 
-Open `dist/index.html` in a browser. It is one file and needs no server. `coral-wing.html` in this repo is that same page, already built, so you can play without building.
+The result is `dist/index.html`, the same page as `coral-wing.html`.
 
 ## Test
 
+Build first. The tests need Node 22.2 or newer. Run these from the top folder:
+
 ```sh
-cd game && blood test            # the flight model
-cd tests && npm install && npm test   # the page, with simulated keys and touches
+(cd game && blood test)          # the flight model
+(cd tests && npm install && npm test)   # the page, with simulated keys and touches, takes a few minutes
 node tests/warn_test.mjs         # how long before enemy guns fire the warning starts
 node tests/lock_test.mjs         # that auto lock picks the nearest enemy ahead and does not flicker
 node tests/fleet_test.mjs       # a stand-in pilot flies 8 games in each aircraft
@@ -68,7 +81,7 @@ Alone, an enemy no longer drifts off. It keeps to your height, turns back hard f
 
 ## The physics
 
-Every jet, enemy ones too, follows the same model in `game/flight.blood`: lift grows with angle of attack until the wing stalls at about 23 to 31 degrees, turning costs speed, air thins with height, drag jumps near the speed of sound, and the controls go soft when slow. 
+Every jet, enemy ones too, follows the same model in `game/flight.blood`: lift grows with angle of attack until the wing stalls, turning costs speed, air thins with height, drag jumps near the speed of sound, and the controls go soft when slow.
 
 ## The aircraft
 
@@ -91,3 +104,7 @@ Where the game departs from them:
 - Roll rates, stall angles and the seconds an enemy needs to lock on are chosen for play. Nobody publishes them.
 - The B-2 pulls 3.2 g where the real one is limited to about 2, flies at 110 t, and fires missiles at other aircraft, which the real one does not carry.
 - The F-15 is the best climber here, though some published climb figures for the Su-57 are higher.
+
+## License
+
+[MIT](LICENSE). The built page also contains parts of Blood's standard library and the maths code it is based on, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The Barlow fonts are not in this repo. The page and `film/get-fonts.sh` load them from Google Fonts, under the SIL Open Font License.
