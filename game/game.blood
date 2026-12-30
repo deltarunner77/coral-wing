@@ -86,7 +86,7 @@ pub fn reset(mut w: World, mode: i32) {
         z += 377.0
         tries += 1
     }
-    w.jets[0] = placed(v3(x, y, z), 0.0, 235.0)
+    w.jets[0] = placed(v3(x, y, z), 0.0, 205.0)
     w.jets[0].throttle = 0.75
     w.mode = mode
     w.score = 0
@@ -365,8 +365,19 @@ fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
     }
     let lead = lead_point(e, t)
     let dir: V3 = lead.sub(e.pos).unit()
-    let hard: f32 = 0.24 + e.skill * 0.66
+    let hard: f32 = 0.26 + e.skill * 0.52
     let thr: f32 = 0.95
+    if nose_on < 0.6 {
+        // Too far round to aim yet: turn hard near the horizon instead of drawing slow loops.
+        if nose_on < -0.94 {
+            let around = v3(e.f.z, 0.0, 0.0 - e.f.x).unit()
+            dir = e.f.add(around.mul(if e.jink > 0.0 { 1.2 } else { -1.2 }))
+        }
+        dir = v3(dir.x, dir.y * 0.3 + 0.04, dir.z).unit()
+        if e.speed > 205.0 { thr = 0.35 }
+    } else {
+        if dist < 1000.0 && e.speed > 225.0 { thr = 0.4 }
+    }
     // A green pilot loses sight of you now and then and just flies on, which is your chance.
     if e.jink > e.skill * 1.7 && dist > 300.0 {
         dir = v3(e.f.x + e.r.x * 0.3, (1400.0 - e.pos.y) * 0.0003, e.f.z + e.r.z * 0.3).unit()
@@ -401,7 +412,7 @@ fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
     let off = lead.sub(e.pos).unit().dot(e.f)
     let fire: bool = false
     e.gun_wait -= dt
-    if e.gun_wait <= 0.0 && dist < 850.0 && off > 0.9985 && t.alive == 1 {
+    if e.gun_wait <= 0.0 && dist < 950.0 && off > 0.9978 && t.alive == 1 {
         e.burst = 0.35 + e.skill * 0.6
         e.gun_wait = 2.6 - e.skill * 1.3
     }
@@ -480,7 +491,7 @@ fn tick(mut w: World, stick: Stick, easy: bool, dt: f32) {
                 if e.smoke <= 0.0 {
                     e.smoke = 0.075
                     let to = lead_point(e, w.jets[0]).sub(e.pos).unit()
-                    shoot(mut w, i, e.f.mix(to, 0.5).unit(), 0.013 - e.skill * 0.007)
+                    shoot(mut w, i, e.f.mix(to, 0.75).unit(), 0.013 - e.skill * 0.007)
                 }
                 w.jets[i].smoke = e.smoke
             }
@@ -491,7 +502,7 @@ fn tick(mut w: World, stick: Stick, easy: bool, dt: f32) {
 
     if w.jets[0].alive == 1 {
         let me: Jet = w.jets[0]
-        let ask: Ask = Ask { pitch: stick.y, roll: stick.x, rudder: stick.rudder }
+        let ask: Ask = Ask { pitch: stick.y, roll: stick.x * (0.45 + 0.55 * absf(stick.x)), rudder: stick.rudder }
         let throttle: f32 = stick.throttle
         w.pull_up = maxf(w.pull_up - dt, 0.0)
         if w.mode == 0 {
@@ -507,22 +518,44 @@ fn tick(mut w: World, stick: Stick, easy: bool, dt: f32) {
             if easy {
                 ask = assist(me, stick.x, stick.y)
                 ask.rudder = stick.rudder
+                // Close to the lead circle, the flight computer helps hold the nose on it, and lets
+                // go as the stick is pushed further.
+                if w.lead_ok == 1 {
+                    let to = w.lead.sub(me.pos).unit()
+                    let off = std.f32.acos(clampf(to.dot(me.f), -1.0, 1.0))
+                    let push = minf(maxf(absf(stick.x), absf(stick.y)), 1.0)
+                    let share = 0.75 * (1.0 - ramp(0.05, 0.13, off)) * (1.0 - push)
+                    let aim = steer_to(me, to, 0.9)
+                    ask.pitch += (aim.pitch - ask.pitch) * share
+                    ask.roll += (aim.roll - ask.roll) * share
+                    ask.rudder += (aim.rudder - ask.rudder) * share
+                }
                 if danger {
                     ask = assist(me, 0.0, 0.0)
                     if absf(bank_of(me)) < 1.2 { ask.pitch = 1.0 }
                 }
             }
         }
-        me.throttle += (throttle - me.throttle) * minf(1.0, dt * 2.0)
+        if w.mode == 1 && throttle > 0.3 && throttle < 0.95 { 
+            // With the target far ahead, let the speed build to close the gap.
+            let quick: f32 = 0.0
+            if w.target >= 0 {
+                let d = w.jets[w.target.to_u64()].pos.sub(me.pos)
+                let n = maxf(d.len(), 1.0)
+                if d.dot(me.f) / n > 0.8 { quick = clampf((n - 550.0) * 0.12, 0.0, 95.0) }
+            }
+            throttle = hold_speed(me, quick)
+        }
+        me.throttle += (throttle - me.throttle) * minf(1.0, dt * 4.0)
         let bump = w.spread()
         fly(mut me, ask.pitch, ask.roll, ask.rudder, bump, dt)
         if me.pos.y > 9000.0 { me.vel.y = minf(me.vel.y, 0.0) }
         me.gun_wait -= dt
         w.jets[0] = me
         // Blood drains from the head in a long hard turn, and comes back when you ease off.
-        let load = maxf(me.g - 7.2, 0.0) * 0.16
+        let load = maxf(me.g - 7.6, 0.0) * 0.12
         w.dim = clampf(w.dim + (if load > 0.0 { load } else { -0.5 }) * dt, 0.0, 0.85)
-        w.shake = maxf(maxf(w.shake - dt * 1.6, me.stall * 0.22), maxf(me.g - 7.0, 0.0) * 0.03)
+        w.shake = maxf(maxf(w.shake - dt * 1.6, me.stall * 0.22), maxf(me.g - 7.5, 0.0) * 0.03)
 
         pick_target(mut w)
         w.lead_ok = 0
@@ -598,8 +631,8 @@ fn move_camera(mut w: World, dt: f32) {
             w.cam.f = me.pos.sub(w.cam.pos).unit()
             w.cam.u = v3(0.0, 1.0, 0.0)
         } else {
-            let kf = 1.0 - std.f32.exp(-7.0 * dt)
-            let ku = 1.0 - std.f32.exp(-5.0 * dt)
+            let kf = 1.0 - std.f32.exp(-9.0 * dt)
+            let ku = 1.0 - std.f32.exp(-7.0 * dt)
             w.cam.f = w.cam.f.mix(me.f, kf).unit()
             w.cam.u = w.cam.u.mix(me.u, ku).unit()
             w.cam.pos = me.pos.sub(w.cam.f.mul((21.0 + me.throttle * 3.0) * maxf(w.cam_back, 1.0))).add(w.cam.u.mul(5.6 * maxf(w.cam_back, 1.0)))

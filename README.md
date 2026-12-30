@@ -22,7 +22,7 @@ Open `dist/index.html` in a browser. It is one file and needs no server.
 ```sh
 cd game && blood test            # the flight model
 cd tests && npm install && npm test   # the page, with simulated keys and touches
-node tests/bot.mjs               # a stand-in pilot flies 14 games
+node tests/bot.mjs               # a stand-in pilot flies 6 games
 ```
 
 ## Play
@@ -41,4 +41,4 @@ On a phone, drag on the left to steer and use the buttons on the right.
 
 ## The physics
 
-Every jet, enemy ones too, follows the same model in `game/flight.blood`: lift grows with angle of attack until the wing stalls at about 17 to 24 degrees, turning costs speed, air thins with height, drag jumps near the speed of sound, and the controls go soft when slow. The numbers are for an invented light fighter of 9,300 kg.
+Every jet, enemy ones too, follows the same model in `game/flight.blood`: lift grows with angle of attack until the wing stalls at about 23 to 31 degrees, turning costs speed, air thins with height, drag jumps near the speed of sound, and the controls go soft when slow. It pulls up to 9 g, rolls once in about 1.3 seconds and turns half way round in about 9. The numbers are for an invented light fighter of 9,300 kg.

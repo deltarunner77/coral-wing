@@ -27,8 +27,8 @@ test "hands off, the jet holds its height" {
 }
 
 test "lift falls away past the stall" {
-    assert lift_coef(0.28) > 1.1
-    assert lift_coef(0.45) < lift_coef(0.28) - 0.2
+    assert lift_coef(0.38) > 1.4
+    assert lift_coef(0.60) < lift_coef(0.38) - 0.3
 }
 
 test "a hard pull when slow stalls the wing, and letting go recovers it" {
@@ -57,7 +57,7 @@ test "the same pull when fast makes about nine g without stalling" {
 test "hard turning costs speed" {
     let a = test_jet(250.0, 1500.0)
     let b = test_jet(250.0, 1500.0)
-    run_for(mut a, 0.6, 0.0, 0.7)
+    run_for(mut a, 0.38, 0.0, 0.7)
     run_for(mut a, 5.0, 0.8, 0.0)
     run_for(mut b, 5.6, 0.0, 0.0)
     dbg(a.speed)
@@ -85,4 +85,24 @@ test "the assist banks right for a right turn" {
     assert bank_of(j) > 1.0
     assert j.pos.x > 100.0
     assert absf(j.pos.y - 1500.0) < 200.0
+}
+
+test "with the assist on, a jet pointing steeply up comes back while the stick is held right and up" {
+    let j = test_jet(170.0, 2500.0)
+    j.f = v3(0.0, 0.95, 0.31).unit()
+    j.r = v3(1.0, 0.0, 0.0)
+    j.u = j.f.cross(j.r)
+    j.vel = j.f.mul(170.0)
+    let up_for: i32 = 0
+    for _i in 0..1800 {
+        let a = assist(j, 1.0, 0.5)
+        j.throttle += (hold_speed(j, 0.0) - j.throttle) * 4.0 / 120.0
+        fly(mut j, a.pitch, a.roll, 0.0, 0.0, 1.0 / 120.0)
+        if j.vel.y > j.speed * 0.6 { up_for += 1 }
+    }
+    dbg(up_for)
+    dbg(j.vel.y / j.speed)
+    dbg(j.speed)
+    assert up_for < 900
+    assert absf(j.vel.y / j.speed) < 0.5
 }

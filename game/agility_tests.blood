@@ -1,0 +1,56 @@
+namespace jet
+
+fn swing(a: V3, b: V3) -> f32 { std.f32.acos(clampf(a.dot(b), -1.0, 1.0)) }
+
+fn roll_time(speed: f32) -> f32 {
+    let j = test_jet(speed, 2500.0)
+    let sum: f32 = 0.0
+    let t: f32 = 0.0
+    while sum < std.f32.TAU && t < 20.0 {
+        fly(mut j, 0.0, 1.0, 0.0, 0.0, 1.0 / 120.0)
+        sum += j.p / 120.0
+        t += 1.0 / 120.0
+    }
+    t
+}
+
+/// Seconds to turn the flight path half way round. help: stick held right. Otherwise bank 80 degrees and pull.
+fn turn_time(speed: f32, help: bool, pull: f32, thr: f32) -> (f32, f32, f32) {
+    let j = test_jet(speed, 2500.0)
+    j.throttle = thr
+    let sum: f32 = 0.0
+    let t: f32 = 0.0
+    let most: f32 = 0.0
+    while sum < std.f32.PI && t < 60.0 {
+        let was = v3(j.vel.x, 0.0, j.vel.z).unit()
+        let a = if help { assist(j, 1.0, pull) } else {
+            Ask { pitch: if bank_of(j) > 0.9 { pull } else { 0.0 }, roll: clampf((1.40 - bank_of(j)) * 2.5 - j.p * 0.3, -1.0, 1.0), rudder: 0.0 }
+        }
+        if help { j.throttle += (hold_speed(j, 0.0) - j.throttle) * 4.0 / 120.0 }
+        fly(mut j, a.pitch, a.roll, 0.0, 0.0, 1.0 / 120.0)
+        sum += swing(was, v3(j.vel.x, 0.0, j.vel.z).unit())
+        most = maxf(most, j.g)
+        t += 1.0 / 120.0
+    }
+    (t, j.speed, j.pos.y - 2500.0)
+}
+
+test "print roll and turn times" {
+    let _ = dbg(roll_time(205.0))
+    let a = turn_time(205.0, true, 0.0, 0.8)
+    let _ = dbg(a.0)
+    let _ = dbg(a.1)
+    let _ = dbg(a.2)
+    let b = turn_time(205.0, true, 1.0, 0.8)
+    let _ = dbg(b.0)
+    let _ = dbg(b.1)
+    let _ = dbg(b.2)
+    let c = turn_time(235.0, false, 1.0, 1.0)
+    let _ = dbg(c.0)
+    let _ = dbg(c.1)
+    let _ = dbg(c.2)
+    let d = turn_time(180.0, false, 1.0, 1.0)
+    let _ = dbg(d.0)
+    let _ = dbg(d.1)
+    let _ = dbg(d.2)
+}

@@ -84,5 +84,6 @@ pub fn jet_read(w: World, mut out: [f32]) {
     out[36] = to.dot(me.f)
     out[37] = me.beta * 57.29578
     out[38] = me.vel.y
-    out[39] = 0.0
+    // Heading in degrees, 0 is north.
+    out[39] = std.f32.atan2(me.f.x, me.f.z) * 57.29578
 }
