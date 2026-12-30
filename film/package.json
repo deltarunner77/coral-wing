@@ -1,0 +1,1 @@
+{ "name": "coral-wing-film", "private": true, "type": "module", "scripts": { "film": "node film.mjs 9 fight.mp4 60" }, "dependencies": { "@napi-rs/canvas": "1.2.1", "jsdom": "31.3.0", "node-web-audio-api": "2.3.0" } }

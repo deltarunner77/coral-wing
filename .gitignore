@@ -2,3 +2,6 @@ dist/
 node_modules/
 .blood/
 package-lock.json
+film/fonts/
+*.mp4
+*.f32

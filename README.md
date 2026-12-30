@@ -29,6 +29,19 @@ node tests/last_test.mjs        # how long the last enemy of a wave lasts
 node tests/bot.mjs               # a stand-in pilot flies 6 games
 ```
 
+## The autopilot
+
+`film/film.mjs` runs the real page without a browser, picks the F-15 and flies it through the touch controls. It gets no help that a player doesn't get. `film/paint.mjs` draws the page's text and buttons over the game's picture, because there is no browser to do it.
+
+```sh
+cd film && npm install
+node film.mjs 9                    # fly fight number 9 and print what happened
+sh get-fonts.sh                    # once, before filming
+node film.mjs 9 fight.mp4 60       # film about 60 seconds, with sound (needs ffmpeg)
+```
+
+Each number is a different fight, and the same number always gives the same one. On Linux the sound library also needs PipeWire's client library (`libpipewire-0.3`).
+
 ## Play
 
 | Key | Does |
