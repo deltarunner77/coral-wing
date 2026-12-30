@@ -2,9 +2,15 @@
 
 A 3D jet dogfight for the browser, written in [Blood](https://github.com/anomalyco/blood) 0.0.26 and compiled to WebAssembly.
 
-To play, download `coral-wing.html` and open it in a browser. It is one file and needs no server. (Opening it here on GitHub shows its code, so use the download button there.)
+![An F-15 over low-poly islands](preview.jpg)
 
-To get the whole repo, use GitHub's **Download ZIP**, or clone it with Git 2.42 or newer. It uses Git's SHA-256 format, which older Git and some Git apps can't read.
+**Play:** https://deltarunner77.github.io/coral-wing/
+
+If that address doesn't open yet, download `index.html` from this repo and open it in a browser. It is one file and needs no server.
+
+The game keeps your aircraft, best score and settings in your own browser and sends them nowhere. The only thing the page loads from elsewhere is its fonts, from Google Fonts.
+
+To get the whole repo, use GitHub's **Download ZIP**, or clone it with Git 2.30 or newer. It uses Git's SHA-256 format, which older Git and some Git apps can't read.
 
 ## What is in Blood and what is not
 
@@ -26,7 +32,7 @@ Then build:
 sh build.sh
 ```
 
-The result is `dist/index.html`, the same page as `coral-wing.html`.
+The result is `dist/index.html`, which is also copied to `index.html`, the page that people play. After a push to `main`, `.github/workflows/pages.yml` puts it online.
 
 ## Test
 

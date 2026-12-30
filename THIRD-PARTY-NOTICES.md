@@ -1,6 +1,6 @@
 # Third-party notices
 
-The source in this repo is original. The built page, `coral-wing.html`, also contains compiled parts of Blood's standard library and of the maths code that library is based on. Their notices follow.
+The source in this repo is original. The built page, `index.html`, also contains compiled parts of Blood's standard library and of the maths code that library is based on. Their notices follow.
 
 ## Blood (MIT)
 

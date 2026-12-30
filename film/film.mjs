@@ -1,10 +1,10 @@
-// An autopilot flies the real page (coral-wing.html) in the F-15 through its touch controls, and can film the flight.
+// An autopilot flies the real page (index.html) in the F-15 through its touch controls, and can film the flight.
 // node film.mjs seed                     fly without filming, and print what happened
 // node film.mjs seed fight.mp4 [seconds] film it, with the game's own sound. Needs ffmpeg and the fonts.
 // The autopilot reads the numbers the game gives the page, 0.13 seconds late, and moves the stick like a thumb.
 import {JSDOM,VirtualConsole} from 'jsdom';import fs from 'fs';import {spawn,execFileSync} from 'child_process';import {painter,S} from './paint.mjs';
 const seed=+process.argv[2]||1,out=process.argv[3],LIM=+(process.argv[4]||100),W=390,H=844,log=[];
-const html=fs.readFileSync(new URL('../coral-wing.html',import.meta.url),'utf8');
+const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 let q=[],now=0,shot=null,timers=[],calls=0,E=null,WP,OUT,pt=null,AC=null,seedv=seed*2654435761>>>0;
 let noisy=0;const rnd=()=>{if(noisy>0){noisy--;return Math.random()}seedv=seedv+0x6D2B79F5|0;let t=Math.imul(seedv^seedv>>>15,1|seedv);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 let Off=null;if(out)Off=(await import('node-web-audio-api')).OfflineAudioContext;

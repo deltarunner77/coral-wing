@@ -1,5 +1,6 @@
 #!/bin/sh
 # Compile the Blood program to WebAssembly and put it inside one HTML file, dist/index.html.
+# The copy at the top of the repo is the page that GitHub Pages serves.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p dist
@@ -11,3 +12,4 @@ page = open("web/page.html").read().replace("__WASM__", wasm)
 open("dist/index.html", "w").write(page)
 print("dist/index.html", len(page), "bytes")
 P
+cp dist/index.html index.html

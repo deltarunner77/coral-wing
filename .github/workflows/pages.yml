@@ -1,0 +1,53 @@
+# Puts the built page online with GitHub Pages. Until Pages is switched on (Settings > Pages > Source:
+# GitHub Actions), it checks, finds it off, and stops without an error.
+name: Play page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      live: ${{ steps.pages.outputs.live }}
+    steps:
+      - name: Is GitHub Pages on?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            echo "live=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "live=no" >> "$GITHUB_OUTPUT"
+            echo "::notice::Pages is off. Switch it on in Settings > Pages with GitHub Actions as the source."
+          fi
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.live == 'yes'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Version 7 can read this repo's SHA-256 format. Older ones can't.
+      - uses: actions/checkout@v7
+      - name: Gather the page
+        run: mkdir site && cp index.html preview.jpg LICENSE THIRD-PARTY-NOTICES.md site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
