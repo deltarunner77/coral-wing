@@ -30,7 +30,7 @@ pub fn jet_draw(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, un
 /// Numbers for the page's text and sounds.
 @export("jet_read")
 pub fn jet_read(w: World, mut out: [f32]) {
-    if out.len() < 40 { return }
+    if out.len() < 56 { return }
     let me = w.jets[0]
     let live: i32 = 0
     for i in 1..JETS { live += w.jets[i].alive }
@@ -86,4 +86,27 @@ pub fn jet_read(w: World, mut out: [f32]) {
     out[38] = me.vel.y
     // Heading in degrees, 0 is north.
     out[39] = std.f32.atan2(me.f.x, me.f.z) * 57.29578
+    // The locked enemy's label: place in the picture, height, and which kind of mark it belongs to.
+    out[40] = w.tag.to_f32()
+    out[41] = w.tag_x
+    out[42] = w.tag_y
+    out[43] = 0.0
+    if w.target >= 0 { out[43] = w.jets[w.target.to_u64()].pos.y }
+    out[44] = w.target.to_f32()
+    // The gun warning: which enemy, how far away, and the counts that the tests check.
+    out[45] = w.gunner.to_f32()
+    out[46] = 0.0
+    if w.gunner >= 0 { out[46] = w.jets[w.gunner.to_u64()].pos.sub(me.pos).len() }
+    out[47] = w.ev_burst.to_f32()
+    out[48] = w.notice
+    for i in 49..56 { out[i] = 0.0 }
+}
+
+/// The page tells the game which part of the picture its text and buttons leave clear, in picture pixels.
+@export("jet_clear")
+pub fn jet_clear(mut w: World, l: f32, t: f32, r: f32, b: f32) {
+    w.clear_l = l
+    w.clear_t = t
+    w.clear_r = r
+    w.clear_b = b
 }

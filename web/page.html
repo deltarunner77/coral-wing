@@ -29,6 +29,11 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #say{position:absolute;left:16px;right:16px;top:21%;text-align:center;font:600 25px/1.15 "Barlow Condensed","Arial Narrow",sans-serif;min-height:30px}
 #say.bad{font-size:32px;color:#fff}
 #say.bad span{background:var(--coral);border-radius:7px;padding:3px 14px 5px;text-shadow:none}
+#tag{position:absolute;left:0;top:0;white-space:nowrap;text-align:center;font:600 15px/1.2 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;background:#08222fd0;border-radius:6px;padding:3px 9px 4px;text-shadow:none}
+#tag b{display:block;font-size:18px;font-weight:700}
+#say.guns{font-size:32px}
+#say.guns span{background:#ffbc30;color:#241600;border-radius:7px;padding:3px 14px 5px;text-shadow:none}
+#dials .me b{font-size:32px}
 #dials{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:clamp(12px,3vw,34px)}
 #dials div{text-align:center;font-size:14px;line-height:1.15}
 #dials b{display:block;font:700 27px/1 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
@@ -43,6 +48,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #keys{position:absolute;right:14px;bottom:18px;width:186px;height:196px}
 #keys button{position:absolute;border-radius:50%;pointer-events:auto;touch-action:none;background:#08222f99;border:2px solid #fff9;font-weight:600;font-size:14px;line-height:1.1;text-shadow:none}
 #keys button.on{background:#fff6ec;color:var(--deeper)}
+#keys b{display:block;font:700 19px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+body.touch .arms{display:none}
 #tfire{right:0;bottom:0;width:98px;height:98px;background:var(--coral)!important;font-size:18px!important}
 #tfire.on{background:#fff6ec!important}
 #tmis{right:4px;bottom:112px;width:74px;height:74px}
@@ -51,6 +58,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #tspd{right:94px;bottom:98px;width:66px;height:66px}
 body.touch #dials{bottom:auto;top:120px;left:16px;right:auto;justify-content:flex-start;gap:14px;flex-wrap:wrap;width:calc(100% - 130px)}
 body.touch #dials b{font-size:21px}
+body.touch #dials .me b{font-size:26px}
 body.touch #dials div{font-size:13px}
 body.touch #say{top:25%}
 
@@ -79,21 +87,22 @@ dt{font-weight:600}dd{margin:0;color:#dbe9ea}
 
 <div id="hud" hidden>
   <div id="tl"><div id="score" class="num">0</div><div id="wave">Wave 1</div><div id="hull" role="img" aria-label="Hull strength"><i></i></div></div>
+  <div id="tag" hidden><b id="tagalt"></b><span id="tagrel"></span></div>
   <div id="say" aria-live="polite"></div>
   <div id="dials">
+    <div class="me"><b id="dalt">0</b>altitude, ft</div>
     <div><b id="dspd">0</b>knots</div>
-    <div><b id="dalt">0</b>feet</div>
     <div><b id="dg">1.0</b>g</div>
     <div><b id="daoa">0°</b>wing angle</div>
-    <div><b id="dmis">4</b>missiles</div>
-    <div><b id="dfla">4</b>flares</div>
+    <div class="arms"><b id="dmis">4</b>missiles</div>
+    <div class="arms"><b id="dfla">4</b>flares</div>
   </div>
 </div>
 
 <div id="touch" hidden>
   <div id="pad"><div id="base"></div><div id="knob"></div></div>
   <div id="keys">
-    <button id="tfire">Fire</button><button id="tmis">Missile</button><button id="tfla">Flares</button><button id="tspd">Cruise</button>
+    <button id="tfire">Fire</button><button id="tmis">Missile<b id="nmis">4</b></button><button id="tfla">Flares<b id="nfla">4</b></button><button id="tspd">Cruise</button>
   </div>
 </div>
 <div id="top" hidden><button id="bpause">Pause</button><button class="bmute">Sound on</button></div>
@@ -134,7 +143,7 @@ const store={get(k,d){try{return localStorage.getItem('coralwing-'+k)??d}catch{r
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view=$('view'), ctx=view.getContext('2d',{alpha:false});
 let E,W,OUT,FB=0,ZB=0,PX=0,w=0,h=0,unit=1,img=null,buf=null;
-let phase='title', last=0, budget=420000, slow=0, frames=0, R=new Float32Array(40), P=null;
+let phase='title', last=0, budget=420000, slow=0, frames=0, R=new Float32Array(56), P=null;
 let assist=store.get('assist','1')==='1', invert=store.get('invert','0')==='1', mute=store.get('mute','0')==='1';
 let best=+store.get('best','0')||0, flown=0;
 
@@ -145,7 +154,7 @@ async function boot(){
   E=(await WebAssembly.instantiate(bytes,{})).instance.exports;
   E.__wasm_call_ctors?.();
   const n=E.jet_size();
-  W=E.blood_alloc(n,16)>>>0; OUT=E.blood_alloc(160,16)>>>0;
+  W=E.blood_alloc(n,16)>>>0; OUT=E.blood_alloc(224,16)>>>0;
   new Uint8Array(E.memory.buffer,W,n).fill(0);
   E.jet_reset(W,seed(),0);
   size(); addEventListener('resize',size);
@@ -164,8 +173,15 @@ function size(){
     if(FB){E.blood_free(FB,PX*4);E.blood_free(ZB,PX*4)}
     PX=w*h; FB=E.blood_alloc(PX*4,16)>>>0; ZB=E.blood_alloc(PX*4,16)>>>0;
   }
-  view.width=w;view.height=h;img=null;
+  view.width=w;view.height=h;img=null;clearPart();
   $('top').style.top=(48*(Math.min(cw,ch)>700?1.2:1)*2+4)+'px';
+}
+
+// Tell the game which part of the picture has no text or buttons over it, so arrows stay in view.
+function clearPart(){
+  const cw=innerWidth||800,ch=innerHeight||500,touch=document.body.classList.contains('touch');
+  const [l,t,r,b]=!touch?[30,Math.round(ch*.21)+62,cw-30,ch-150]:ch>cw?[26,Math.round(ch*.25)+64,cw-26,ch-246]:[26,150,cw-222,ch-82];
+  E.jet_clear(W,l*w/cw,t*h/ch,r*w/cw,b*h/ch);
 }
 
 // ---- Controls ----
@@ -182,7 +198,7 @@ addEventListener('keyup',e=>down.delete(e.code));
 addEventListener('blur',()=>{down.clear();if(phase==='fly')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&phase==='fly')pause()});
 document.addEventListener('contextmenu',e=>{if(phase==='fly')e.preventDefault()});
-const touchOn=()=>{document.body.classList.add('touch');$('kbd').hidden=true;$('touch').hidden=phase!=='fly';
+const touchOn=()=>{document.body.classList.add('touch');if(W)clearPart();$('kbd').hidden=true;$('touch').hidden=phase!=='fly';
   $('intro').textContent='Drag on the left to steer. Put the white cross on the red circle and hold Fire. Pull too hard when you are slow and the wing stalls, just as a real one would.'};
 addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&!document.body.classList.contains('touch'))touchOn()},true);
 
@@ -237,7 +253,7 @@ all('.bmute').forEach(b=>b.onclick=()=>{sound();setMute(!mute)});
 $('bgo').onclick=start;$('bagain').onclick=start;$('brestart').onclick=start;$('bback').onclick=resume;$('bpause').onclick=pause;
 
 // ---- Sound, made on the spot ----
-let AC=null,master=null,eng=null,hiss=null,noise=null,beepAt=0;
+let AC=null,master=null,eng=null,hiss=null,noise=null,beepAt=0,gunFrom=0;
 function sound(){
   if(AC){AC.resume?.();return}
   try{
@@ -255,32 +271,46 @@ function sounds(now){
   if(n(24)>0)burst(1.3,900,1); if(n(25)>0)burst(.25,500,.8);
   if(n(26)>0)burst(.9,2600,.5,'bandpass'); if(n(27)>0)burst(.5,3400,.3,'highpass'); if(n(28)>0){tone(523,.15,.1,'triangle')}
   if(P[14]<1&&R[14]>=1)tone(1320,.18,.12,'triangle');
-  if(now>beepAt){if(R[19]>0){tone(1150,.07,.14);beepAt=now+140}else if(R[15]>0){tone(640,.12,.14);beepAt=now+260}else if(R[10]>.45){tone(330,.1,.12);beepAt=now+210}}
+  if(R[45]>=0){if(!(P[45]>=0))gunFrom=now}
+  // Missile: a fast high beep. Guns: a low double beep, quick at first and then spaced out.
+  if(now>beepAt){if(R[19]>0){tone(1150,.07,.14);beepAt=now+140}else if(R[45]>=0){tone(410,.09,.17,'sawtooth');setTimeout(()=>tone(410,.09,.17,'sawtooth'),110);beepAt=now+(now-gunFrom<1100?330:950)}else if(R[15]>0){tone(640,.12,.14);beepAt=now+260}else if(R[10]>.45){tone(330,.1,.12);beepAt=now+210}}
   engine(.10+R[11]*.13,Math.max(0,R[11]-.4)+R[5]/900);
 }
 
 // ---- Each frame ----
-function read(){E.jet_read(W,OUT,40);R.set(new Float32Array(E.memory.buffer,OUT,40))}
+function read(){E.jet_read(W,OUT,56);R.set(new Float32Array(E.memory.buffer,OUT,56))}
 const memo={}; const text=(id,v)=>{if(memo[id]!==v){memo[id]=v;$(id).textContent=v}};
 let sayWas='';
-function say(t,bad){const k=(bad?'!':'')+t;if(k===sayWas)return;sayWas=k;const s=$('say');s.className=bad?'bad':'';s.textContent='';if(t){const i=document.createElement('span');i.textContent=t;s.append(i)}}
+function say(t,bad){const k=(bad||'')+t;if(k===sayWas)return;sayWas=k;const s=$('say');s.className=bad===2?'guns':bad?'bad':'';s.textContent='';if(t){const i=document.createElement('span');i.textContent=t;s.append(i)}}
 function words(dt){
   flown+=dt; const touch=document.body.classList.contains('touch');
   text('score',(R[1]|0).toLocaleString());text('wave','Wave '+(R[2]|0)+(R[18]>0?', '+(R[18]|0)+(R[18]>1?' jets':' jet')+' left':''));
-  text('dspd',''+Math.round(R[5]*1.944));text('dalt',(Math.round(R[6]*3.281/10)*10).toLocaleString());text('dg',(Math.round(R[7]*10)/10).toFixed(1));text('daoa',Math.round(R[8])+'°');text('dmis',''+(R[12]|0));text('dfla',''+(R[13]|0));
+  text('dspd',''+Math.round(R[5]*1.944));text('dalt',(Math.round(R[6]*3.281/10)*10).toLocaleString());text('dg',(Math.round(R[7]*10)/10).toFixed(1));text('daoa',Math.round(R[8])+'°');text('dmis',''+(R[12]|0));text('dfla',''+(R[13]|0));text('nmis',''+(R[12]|0));text('nfla',''+(R[13]|0));
   const hp=$('hull').firstElementChild;hp.style.width=R[4]+'%';hp.style.background=R[4]<35?'#ff7a66':'';
   $('tmis').classList.toggle('ready',R[14]>=1&&R[12]>0);
+  label();
   $('red').style.opacity=Math.min(.9,R[16]);$('dark').style.opacity=Math.min(.92,R[17]*1.1);
   if(R[0]===2)say('');
   else if(R[19]>0)say(touch?'Missile coming! Tap Flares':'Missile coming! Press C',true);
-  else if(R[15]>0)say(assist?'Pulling up':'Pull up!',true);
+  else if(R[15]>0&&!assist)say('Pull up!',true);
+  else if(R[45]>=0)say('Guns on you! Turn hard',2);
+  else if(R[15]>0)say('Pulling up',true);
   else if(R[10]>.45)say('Stall! Ease off and dive',true);
   else if(R[18]===0)say('Wave '+(R[2]|0)+' clear');
   else if(R[2]===1&&flown<14){
-    if(R[14]>=1)say(touch?'Locked on. Tap Missile, or line up the red circle and fire':'Locked on. Press X, or line up the red circle and fire');
+    if(R[14]>=1)say(touch?'Missile ready. Tap Missile, or line up the red circle and fire':'Missile ready. Press X, or line up the red circle and fire');
     else say(touch?'Drag left thumb toward the red box':'Steer toward the red box');}
   else if(R[33]>0)say('Fire!');
   else say('');
+}
+// The locked enemy's height, and how far above or below you it is, beside its box or its arrow.
+function label(){
+  const t=$('tag'),k=R[40]|0; t.hidden=!k; if(!k)return;
+  const cw=innerWidth||800,ch=innerHeight||500,ft=v=>Math.round(v*3.281/100)*100,mine=ft(R[6]),its=ft(R[43]),d=its-mine;
+  text('tagalt',its.toLocaleString()+' ft'); const mi=R[20]/1609;
+  text('tagrel',(d?Math.abs(d).toLocaleString()+(d>0?' above, ':' below, '):'level, ')+mi.toFixed(1)+' mi');
+  const x=Math.max(70,Math.min(cw-70,R[41]*cw/w)),y=Math.max(30,Math.min(ch-30,R[42]*ch/h));
+  t.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
 }
 function frame(now){
   requestAnimationFrame(frame);

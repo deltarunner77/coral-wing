@@ -460,6 +460,6 @@ pub fn paint(mut w: World, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, unit:
     if w.jets[0].alive == 1 { paint_jet(c, mut fb, mut zb, ww, hh, w.jets[0], 0, w.time) }
     paint_parts(w, mut fb, zb, ww, hh)
     paint_shots(w, mut fb, ww, hh, unit)
-    if w.mode == 1 { paint_sight(w, mut fb, ww, hh, unit) }
+    if w.mode == 1 { paint_sight(mut w, mut fb, ww, hh, unit) }
     w.cam = keep
 }

@@ -26,6 +26,8 @@ pub struct Jet {
     skill: f32
     smoke: f32
     drop: f32
+    /// Seconds this enemy has had its gun lined up on the player, 0 when it has not.
+    aimed: f32
 }
 
 @repr(C) @derive(Copy)
@@ -63,6 +65,16 @@ pub struct World {
     shots_n: u64, parts_n: u64, flares_n: u64
     /// Counters the page watches to play sounds.
     ev_gun: i32, ev_hit: i32, ev_boom: i32, ev_hurt: i32, ev_missile: i32, ev_flare: i32, ev_wave: i32
+    /// Enemy bursts fired, and how long the player had been warned before the last one.
+    ev_burst: i32, notice: f32
+    /// The enemy whose gun is on the player, or -1, and how long the warning still shows.
+    gunner: i32, gun_hold: f32
+    /// Seconds a better target has waited to take the lock.
+    swap: f32
+    /// The part of the picture that the page keeps clear of text and buttons: left, top, right, bottom.
+    clear_l: f32, clear_t: f32, clear_r: f32, clear_b: f32
+    /// Where the label of the locked enemy goes, and 0 none, 1 beside the box, 2 beside the edge arrow.
+    tag_x: f32, tag_y: f32, tag: i32
     lead: V3, lead_ok: i32
     cam: Cam
     /// How much further back the camera sits on a tall, narrow screen.

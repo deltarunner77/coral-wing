@@ -11,7 +11,7 @@ fn blank_jet() -> Jet {
         p: 0.0, q: 0.0, w: 0.0, throttle: 0.7, hp: 100.0
         alpha: 0.0, beta: 0.0, g: 1.0, speed: 0.0, mach: 0.0, stall: 0.0, alive: 0
         gun_wait: 0.0, missile_wait: 0.0, think: 0.0, jink: 0.0, burst: 0.0, skill: 0.5
-        smoke: 0.0, drop: 0.0
+        smoke: 0.0, drop: 0.0, aimed: 0.0
     }
 }
 
@@ -103,6 +103,10 @@ pub fn reset(mut w: World, mode: i32) {
     w.flash = 0.0
     w.dim = 0.0
     w.lead_ok = 0
+    w.gunner = NO_ONE
+    w.gun_hold = 0.0
+    w.swap = 0.0
+    w.tag = 0
     start_wave(mut w)
     if mode == 0 { w.jets[1].hp = 100000.0 }
     let me = w.jets[0]
@@ -412,9 +416,15 @@ fn pilot(mut w: World, i: u64, foe: u64, dt: f32) -> Stick {
     let off = lead.sub(e.pos).unit().dot(e.f)
     let fire: bool = false
     e.gun_wait -= dt
-    if e.gun_wait <= 0.0 && dist < 950.0 && off > 0.9978 && t.alive == 1 {
+    // The player's warning: this gun is close to bearing and will be ready to fire within a second.
+    let bearing = dist < 1150.0 && off > (if e.aimed > 0.0 { 0.972 } else { 0.982 }) && t.alive == 1
+    if e.burst > 0.0 || (bearing && e.gun_wait < 1.0) { e.aimed += dt } else { e.aimed = 0.0 }
+    // A pilot holds the sight on you for a moment before firing, so the warning always comes first.
+    if e.gun_wait <= 0.0 && e.aimed > 0.65 && dist < 950.0 && off > 0.9978 && t.alive == 1 {
         e.burst = 0.35 + e.skill * 0.6
         e.gun_wait = 2.6 - e.skill * 1.3
+        w.ev_burst += 1
+        w.notice = e.aimed
     }
     if e.burst > 0.0 {
         e.burst -= dt
@@ -454,24 +464,60 @@ fn trails(mut w: World, i: u64, dt: f32) {
     }
 }
 
-/// Pick the enemy nearest the player's nose.
-fn pick_target(mut w: World) {
+/// Lock on to the nearest enemy ahead by itself. The lock stays put unless another enemy has clearly
+/// been the better one for a moment, so it does not flicker between two.
+fn pick_target(mut w: World, dt: f32) {
     let me = w.jets[0]
-    let best: f32 = -1.0e9
+    let best: f32 = 1.0e9
     let who: i32 = NO_ONE
+    let held: bool = false
     for i in 1..JETS {
         if w.jets[i].alive == 1 {
             let d = w.jets[i].pos.sub(me.pos)
             let n = maxf(d.len(), 1.0)
-            let mark = d.dot(me.f) / n * 1.4 - n / 3000.0 + (if w.target == i.to_i32() { 0.12 } else { 0.0 })
-            if mark > best {
-                best = mark
+            let mine = w.target == i.to_i32()
+            if mine { held = true }
+            // Ahead means within 60 degrees of the nose, a little more for the one already locked.
+            let ahead = d.dot(me.f) / n > (if mine { 0.35 } else { 0.5 })
+            let cost = n * (if mine { 0.72 } else { 1.0 }) + (if ahead { 0.0 } else { 8000.0 })
+            if cost < best {
+                best = cost
                 who = i.to_i32()
             }
         }
     }
-    if who != w.target { w.lock = 0.0 }
+    if who == w.target {
+        w.swap = 0.0
+        return
+    }
+    w.swap += dt
+    if held && w.swap < 0.4 { return }
+    w.swap = 0.0
+    w.lock = 0.0
     w.target = who
+}
+
+/// Find the enemy whose gun has borne on the player longest, and keep its warning up long enough to read.
+fn watch_guns(mut w: World, dt: f32) {
+    w.gun_hold = maxf(w.gun_hold - dt, 0.0)
+    let most: f32 = 0.0
+    let who: i32 = NO_ONE
+    for i in 1..JETS {
+        if w.jets[i].alive == 1 && w.jets[i].aimed > most {
+            most = w.jets[i].aimed
+            who = i.to_i32()
+        }
+    }
+    if who >= 0 {
+        w.gunner = who
+        w.gun_hold = 0.7
+    } else {
+        let gone = w.gunner >= 0 && w.jets[w.gunner.to_u64()].alive == 0
+        if w.gun_hold <= 0.0 || gone {
+            w.gunner = NO_ONE
+            w.gun_hold = 0.0
+        }
+    }
 }
 
 fn tick(mut w: World, stick: Stick, easy: bool, dt: f32) {
@@ -557,7 +603,8 @@ fn tick(mut w: World, stick: Stick, easy: bool, dt: f32) {
         w.dim = clampf(w.dim + (if load > 0.0 { load } else { -0.5 }) * dt, 0.0, 0.85)
         w.shake = maxf(maxf(w.shake - dt * 1.6, me.stall * 0.22), maxf(me.g - 7.5, 0.0) * 0.03)
 
-        pick_target(mut w)
+        pick_target(mut w, dt)
+        watch_guns(mut w, dt)
         w.lead_ok = 0
         if w.target >= 0 {
             let t = w.jets[w.target.to_u64()]

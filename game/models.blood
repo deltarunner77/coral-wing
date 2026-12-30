@@ -188,6 +188,7 @@ fn paint_missile(c: Cam, mut fb: [u32], mut zb: [f32], ww: i32, hh: i32, m: Miss
 const INK: u32 = 0xfff4fcff
 const HOT: u32 = 0xff4a54f0
 const GOOD: u32 = 0xff9cf4d6
+const AMBER: u32 = 0xff30bcff
 
 fn corners(mut fb: [u32], ww: i32, hh: i32, x: f32, y: f32, r: f32, thick: f32, col: u32, strength: f32) {
     let k = r * 0.45
@@ -201,7 +202,25 @@ fn corners(mut fb: [u32], ww: i32, hh: i32, x: f32, y: f32, r: f32, thick: f32, 
     }
 }
 
-fn paint_sight(w: World, mut fb: [u32], ww: i32, hh: i32, unit: f32) {
+/// A line with a dark edge, so it reads against bright sky as well as dark hills.
+fn mark(mut fb: [u32], ww: i32, hh: i32, ax: f32, ay: f32, bx: f32, by: f32, thick: f32, col: u32) {
+    line(mut fb, ww, hh, ax, ay, bx, by, thick * 2.1, 0xff2f2008, 0.55)
+    line(mut fb, ww, hh, ax, ay, bx, by, thick, col, 1.0)
+}
+
+/// An arrowhead with its tip at x, y, pointing along ax, ay.
+fn arrow(mut fb: [u32], ww: i32, hh: i32, x: f32, y: f32, ax: f32, ay: f32, size: f32, thick: f32, col: u32) {
+    let bx = x - ax * size
+    let by = y - ay * size
+    let sx = ay * size * 0.85
+    let sy = ax * size * 0.85
+    line(mut fb, ww, hh, x, y, bx - sx, by + sy, thick * 2.1, 0xff2f2008, 0.55)
+    line(mut fb, ww, hh, x, y, bx + sx, by - sy, thick * 2.1, 0xff2f2008, 0.55)
+    line(mut fb, ww, hh, x, y, bx - sx, by + sy, thick, col, 1.0)
+    line(mut fb, ww, hh, x, y, bx + sx, by - sy, thick, col, 1.0)
+}
+
+fn paint_sight(mut w: World, mut fb: [u32], ww: i32, hh: i32, unit: f32) {
     let c = w.cam
     let me = w.jets[0]
     if me.alive == 0 { return }
@@ -231,6 +250,14 @@ fn paint_sight(w: World, mut fb: [u32], ww: i32, hh: i32, unit: f32) {
         line(mut fb, ww, hh, p.x, p.y - r * 2.0, p.x, p.y - r, thick * 0.8, INK, 0.6)
     }
 
+    // The clear part of the picture. Before the page has said, keep a plain margin.
+    let set = w.clear_r > w.clear_l + 40.0 && w.clear_b > w.clear_t + 40.0
+    let left = if set { w.clear_l } else { 24.0 * unit }
+    let top = if set { w.clear_t } else { 24.0 * unit }
+    let right = if set { minf(w.clear_r, wide) } else { wide - 24.0 * unit }
+    let low = if set { minf(w.clear_b, tall) } else { tall - 24.0 * unit }
+    w.tag = 0
+
     for i in 1..JETS {
         let e = w.jets[i]
         if e.alive == 0 { continue }
@@ -239,28 +266,60 @@ fn paint_sight(w: World, mut fb: [u32], ww: i32, hh: i32, unit: f32) {
         let p = if v.z > 1.0 { project(c, v) } else { v3(-1.0e5, 0.0, 0.0) }
         let inside = v.z > 1.0 && p.x > 14.0 * unit && p.x < wide - 14.0 * unit && p.y > 14.0 * unit && p.y < tall - 14.0 * unit
         if inside {
-            let r = clampf(9.0 * c.fl / v.z, 9.0 * unit, 40.0 * unit)
-            corners(mut fb, ww, hh, p.x, p.y, r, if picked { thick * 1.2 } else { thick }, if picked { HOT } else { INK }, if picked { 1.0 } else { 0.55 })
-            if picked && w.lock > 0.02 {
-                // The lock ring closes in, then turns green.
+            let r = clampf(9.0 * c.fl / v.z, 13.0 * unit, 40.0 * unit)
+            if !picked {
+                corners(mut fb, ww, hh, p.x, p.y, r, thick, INK, 0.55)
+                continue
+            }
+            // The lock box: closed on all sides, where the others only get corners.
+            mark(mut fb, ww, hh, p.x - r, p.y - r, p.x + r, p.y - r, thick * 1.3, HOT)
+            mark(mut fb, ww, hh, p.x + r, p.y - r, p.x + r, p.y + r, thick * 1.3, HOT)
+            mark(mut fb, ww, hh, p.x + r, p.y + r, p.x - r, p.y + r, thick * 1.3, HOT)
+            mark(mut fb, ww, hh, p.x - r, p.y + r, p.x - r, p.y - r, thick * 1.3, HOT)
+            if w.lock > 0.02 {
+                // The missile ring closes in, then turns green.
                 let done = w.lock >= 1.0
                 let rr = r * (1.5 + (1.0 - w.lock) * 2.4)
                 ring(mut fb, ww, hh, p.x, p.y, rr, if done { thick * 1.5 } else { thick }, if done { GOOD } else { INK }, 0.35 + w.lock * 0.6)
             }
+            // Its label sits above the box, or below when there is no room above.
+            let up = p.y - r - 27.0 * unit
+            w.tag = 1
+            w.tag_x = p.x
+            w.tag_y = if up > top + 16.0 * unit { up } else { maxf(p.y + r + 27.0 * unit, top + 16.0 * unit) }
         } else {
-            // An arrow at the rim shows which way to turn.
+            // Off the picture: an arrow at its edge for the locked enemy. The radar shows the rest.
+            if !picked { continue }
             let n = maxf(std.f32.sqrt(v.x * v.x + v.y * v.y), 0.01)
             let ax = v.x / n
             let ay = 0.0 - v.y / n
-            let r = hub * 0.33
-            let tx = wide * 0.5 + ax * r
-            let ty = tall * 0.5 + ay * r
-            let s = 9.0 * unit
-            let col = if picked { HOT } else { INK }
-            let strength = if picked { 1.0 } else { 0.6 }
-            line(mut fb, ww, hh, tx, ty, tx - ax * s - ay * s * 0.8, ty - ay * s + ax * s * 0.8, thick * 1.7, col, strength)
-            line(mut fb, ww, hh, tx, ty, tx - ax * s + ay * s * 0.8, ty - ay * s - ax * s * 0.8, thick * 1.7, col, strength)
+            let mx = (left + right) * 0.5
+            let my = (top + low) * 0.5
+            let tx = (right - left) * 0.5 / maxf(absf(ax), 0.001)
+            let ty = (low - top) * 0.5 / maxf(absf(ay), 0.001)
+            let k = minf(tx, ty)
+            let x = mx + ax * k
+            let y = my + ay * k
+            arrow(mut fb, ww, hh, x, y, ax, ay, 13.0 * unit, 3.4 * unit, HOT)
+            w.tag = 2
+            // The label goes under the arrow, or over it low on the sides, clear of the player's jet.
+            let side = tx < ty
+            w.tag_x = x
+            w.tag_y = y + (if side && y > my { -42.0 } else { 42.0 }) * unit
         }
+    }
+    // Guns on you: a double amber arrow near the middle, pointing at the enemy that has you lined up.
+    if w.gunner >= 0 {
+        let v = to_view(c, w.jets[w.gunner.to_u64()].pos)
+        let n = maxf(std.f32.sqrt(v.x * v.x + v.y * v.y), 0.01)
+        let ax = v.x / n
+        let ay = 0.0 - v.y / n
+        let beat = 0.5 + 0.5 * std.f32.sin(w.time * 19.0)
+        let r = hub * 0.18 + beat * 5.0 * unit
+        let x = wide * 0.5 + ax * r
+        let y = tall * 0.5 + ay * r
+        arrow(mut fb, ww, hh, x, y, ax, ay, 17.0 * unit, 5.0 * unit, AMBER)
+        arrow(mut fb, ww, hh, x - ax * 13.0 * unit, y - ay * 13.0 * unit, ax, ay, 17.0 * unit, 5.0 * unit, AMBER)
     }
     // Lead circle: put the gun cross on it and fire.
     if w.lead_ok == 1 && w.target >= 0 {
