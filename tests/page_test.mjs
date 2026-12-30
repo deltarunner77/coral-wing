@@ -1,4 +1,4 @@
-import {JSDOM,VirtualConsole} from 'jsdom';import fs from 'fs';import {png} from './sim.mjs';
+import {JSDOM,VirtualConsole} from 'jsdom';import fs from 'fs';import os from 'os';import {png} from './sim.mjs';
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
 async function run(name,W,H,dpr,touch){
  const errs=[];const vc=new VirtualConsole();vc.on('jsdomError',e=>errs.push(String(e.message).slice(0,200)));vc.on('error',(...a)=>errs.push('console.error '+a.join(' ').slice(0,300)));
@@ -15,7 +15,7 @@ async function run(name,W,H,dpr,touch){
  const w=dom.window,d=w.document,$=i=>d.getElementById(i);
  await new Promise(r=>setTimeout(r,250));
  const step=(n,cb)=>{for(let i=0;i<n;i++){now+=16.67;const f=q;q=[];f.forEach(x=>x(now));cb&&cb(i)}};
- const save=t=>{const c=Buffer.from(shot.data);png(new Uint8Array(c),shot.width,shot.height,`/tmp/${name}-${t}.png`)};
+ const save=t=>{const c=Buffer.from(shot.data);png(new Uint8Array(c),shot.width,shot.height,`${os.tmpdir()}/${name}-${t}.png`)};
  const key=(t,c)=>w.dispatchEvent(new w.KeyboardEvent(t,{code:c,bubbles:true}));
  const ptr=(el,t,x,y,id)=>{const e=new w.MouseEvent(t,{clientX:x,clientY:y,bubbles:true,cancelable:true});Object.defineProperty(e,'pointerId',{value:id});Object.defineProperty(e,'pointerType',{value:'touch'});el.dispatchEvent(e)};
  const ok=(l,c)=>{if(!c)process.exitCode=1;console.log(name,c?'ok  ':'FAIL',l)};

@@ -15,7 +15,7 @@ You need Blood 0.0.26, Clang 16 or newer with `wasm-ld`, and Python 3.
 sh build.sh
 ```
 
-Open `dist/index.html` in a browser. It is one file and needs no server.
+Open `dist/index.html` in a browser. It is one file and needs no server. `coral-wing.html` in this repo is that same page, already built, so you can play without building.
 
 ## Test
 
