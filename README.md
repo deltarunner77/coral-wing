@@ -6,7 +6,7 @@ A 3D jet dogfight for the browser, written in [Blood](https://github.com/anomaly
 
 **Play:** https://deltarunner77.github.io/coral-wing/
 
-If that address doesn't open yet, download `index.html` from this repo and open it in a browser. It is one file and needs no server.
+It runs in the browser on a phone or a computer. To play offline, download `index.html` from this repo and open it. It is one file and needs no server.
 
 The game keeps your aircraft, best score and settings in your own browser and sends them nowhere. The only thing the page loads from elsewhere is its fonts, from Google Fonts.
 
